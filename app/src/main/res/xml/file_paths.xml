@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  FileProvider 경로
+  - files/audio, files/photos : 앱이 보관하는 녹음·사진 (공유 시 읽기 전용으로 노출)
+  - cache/camera               : 시스템 카메라가 찍은 임시 파일 자리
+-->
+<paths xmlns:android="http://schemas.android.com/apk/res/android">
+    <files-path
+        name="app_audio"
+        path="audio/" />
+    <files-path
+        name="app_photos"
+        path="photos/" />
+    <cache-path
+        name="camera_capture"
+        path="camera/" />
+</paths>

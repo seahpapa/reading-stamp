@@ -1,0 +1,129 @@
+package com.syntaxerror.readingstamp.ui.screens.detail
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
+import com.syntaxerror.readingstamp.data.local.ReadingSessionEntity
+import com.syntaxerror.readingstamp.data.model.StickerType
+import com.syntaxerror.readingstamp.data.repository.ReadingRepository
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+
+data class DetailUiState(
+    val session: ReadingSessionEntity? = null,
+    val isLoading: Boolean = true,
+    val checked: Boolean = false,
+    val sticker: StickerType = StickerType.NONE,
+    val note: String = "",
+    val isSaving: Boolean = false,
+    val message: String? = null,
+    val deleted: Boolean = false
+)
+
+class DetailViewModel(
+    private val repository: ReadingRepository,
+    private val sessionId: Long
+) : ViewModel() {
+
+    private val _uiState = MutableStateFlow(DetailUiState())
+    val uiState: StateFlow<DetailUiState> = _uiState.asStateFlow()
+
+    private var loadedOnce = false
+
+    init {
+        viewModelScope.launch {
+            repository.observeSession(sessionId).collect { session ->
+                _uiState.update { state ->
+                    when {
+                        session == null -> state.copy(isLoading = false)
+                        !loadedOnce -> {
+                            loadedOnce = true
+                            state.copy(
+                                session = session,
+                                isLoading = false,
+                                checked = session.parentChecked,
+                                sticker = session.stickerType,
+                                note = session.parentNote.orEmpty()
+                            )
+                        }
+
+                        else -> state.copy(session = session, isLoading = false)
+                    }
+                }
+            }
+        }
+    }
+
+    fun toggleChecked() {
+        _uiState.update {
+            it.copy(
+                checked = !it.checked,
+                sticker = if (it.checked) StickerType.NONE else it.sticker
+            )
+        }
+    }
+
+    fun selectSticker(sticker: StickerType) {
+        _uiState.update {
+            it.copy(sticker = if (it.sticker == sticker) StickerType.NONE else sticker)
+        }
+    }
+
+    fun updateNote(note: String) {
+        _uiState.update { it.copy(note = note.take(80)) }
+    }
+
+    fun saveReview() {
+        val state = _uiState.value
+        if (state.isSaving) return
+        _uiState.update { it.copy(isSaving = true) }
+        viewModelScope.launch {
+            runCatching {
+                repository.updateParentReview(
+                    id = sessionId,
+                    checked = state.checked,
+                    sticker = state.sticker,
+                    note = state.note
+                )
+            }.onSuccess {
+                _uiState.update {
+                    it.copy(
+                        isSaving = false,
+                        message = if (state.checked) "부모 확인을 저장했어요." else "확인 도장을 해제했어요."
+                    )
+                }
+            }.onFailure {
+                _uiState.update {
+                    it.copy(isSaving = false, message = "저장하지 못했어요. 다시 시도해 주세요.")
+                }
+            }
+        }
+    }
+
+    fun deleteSession(onDeleted: () -> Unit) {
+        viewModelScope.launch {
+            runCatching { repository.deleteSession(sessionId) }
+                .onSuccess {
+                    _uiState.update { it.copy(deleted = true) }
+                    onDeleted()
+                }
+                .onFailure {
+                    _uiState.update { it.copy(message = "기록을 지우지 못했어요.") }
+                }
+        }
+    }
+
+    fun consumeMessage() {
+        _uiState.update { it.copy(message = null) }
+    }
+
+    companion object {
+        fun factory(repository: ReadingRepository, sessionId: Long) = viewModelFactory {
+            initializer { DetailViewModel(repository, sessionId) }
+        }
+    }
+}

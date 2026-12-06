@@ -1,0 +1,186 @@
+package com.syntaxerror.readingstamp.ui.screens.calendar
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
+import com.syntaxerror.readingstamp.data.local.ReadingSessionEntity
+import com.syntaxerror.readingstamp.data.model.ReadingCategory
+import com.syntaxerror.readingstamp.data.model.TitleComparison
+import com.syntaxerror.readingstamp.data.model.toDbDate
+import com.syntaxerror.readingstamp.data.model.toLocalDateOrNull
+import com.syntaxerror.readingstamp.data.repository.ReadingRepository
+import com.syntaxerror.readingstamp.data.repository.SettingsRepository
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import java.time.LocalDate
+import java.time.YearMonth
+
+enum class CalendarFilter(val label: String) {
+    ALL("전체"),
+    PENDING("확인 대기중"),
+    NEWS("키즈영어신문"),
+    BOOK("영어책"),
+    TEXTBOOK("교재"),
+    ETC("기타");
+
+    fun matchesCategory(category: ReadingCategory): Boolean = when (this) {
+        ALL, PENDING -> true
+        NEWS -> category == ReadingCategory.NEWS
+        BOOK -> category == ReadingCategory.BOOK
+        TEXTBOOK -> category == ReadingCategory.TEXTBOOK
+        ETC -> category == ReadingCategory.ETC
+    }
+}
+
+data class CalendarUiState(
+    val profileId: Long = 0L,
+    val profileName: String = "우리 아이",
+    val month: YearMonth = YearMonth.now(),
+    val selectedDate: String = LocalDate.now().toDbDate(),
+    val filter: CalendarFilter = CalendarFilter.ALL,
+    val allSessions: List<ReadingSessionEntity> = emptyList(),
+    val pendingSessions: List<ReadingSessionEntity> = emptyList(),
+    val monthDayCounts: Map<Int, Int> = emptyMap(),
+    val selectedSessions: List<ReadingSessionEntity> = emptyList(),
+    val comparisons: List<TitleComparison> = emptyList()
+) {
+    val pendingCount: Int get() = pendingSessions.size
+}
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class CalendarViewModel(
+    private val repository: ReadingRepository,
+    private val settingsRepository: SettingsRepository
+) : ViewModel() {
+
+    private val _uiState = MutableStateFlow(CalendarUiState())
+    val uiState: StateFlow<CalendarUiState> = _uiState.asStateFlow()
+
+    init {
+        viewModelScope.launch {
+            combine(
+                settingsRepository.settings,
+                repository.observeProfiles()
+            ) { settings, profiles -> settings to profiles }
+                .collect { (settings, profiles) ->
+                    val active = profiles.firstOrNull { it.id == settings.activeProfileId }
+                        ?: profiles.firstOrNull()
+                        ?: return@collect
+                    _uiState.update { recompute(it.copy(profileId = active.id, profileName = active.name)) }
+                }
+        }
+
+        viewModelScope.launch {
+            _uiState
+                .map { it.profileId }
+                .distinctUntilChanged()
+                .flatMapLatest { profileId ->
+                    if (profileId == 0L) flowOf(emptyList())
+                    else repository.observeSessions(profileId)
+                }
+                .collect { sessions ->
+                    _uiState.update { recompute(it.copy(allSessions = sessions)) }
+                }
+        }
+
+        viewModelScope.launch {
+            _uiState
+                .map { it.profileId }
+                .distinctUntilChanged()
+                .flatMapLatest { profileId ->
+                    if (profileId == 0L) flowOf(emptyList())
+                    else repository.observePending(profileId)
+                }
+                .collect { pending ->
+                    _uiState.update { recompute(it.copy(pendingSessions = pending)) }
+                }
+        }
+    }
+
+    fun previousMonth() {
+        _uiState.update {
+            val month = it.month.minusMonths(1)
+            recompute(it.copy(month = month, selectedDate = month.atDay(1).toDbDate()))
+        }
+    }
+
+    fun nextMonth() {
+        _uiState.update {
+            val month = it.month.plusMonths(1)
+            recompute(it.copy(month = month, selectedDate = month.atDay(1).toDbDate()))
+        }
+    }
+
+    fun goToToday() {
+        val today = LocalDate.now()
+        _uiState.update {
+            recompute(
+                it.copy(month = YearMonth.from(today), selectedDate = today.toDbDate())
+            )
+        }
+    }
+
+    fun selectDate(date: String) {
+        _uiState.update {
+            val parsed = date.toLocalDateOrNull()
+            recompute(
+                it.copy(
+                    selectedDate = date,
+                    month = parsed?.let(YearMonth::from) ?: it.month,
+                    filter = if (it.filter == CalendarFilter.PENDING) CalendarFilter.ALL else it.filter
+                )
+            )
+        }
+    }
+
+    fun selectFilter(filter: CalendarFilter) {
+        _uiState.update { recompute(it.copy(filter = filter)) }
+    }
+
+    private fun recompute(state: CalendarUiState): CalendarUiState {
+        val monthSessions = state.allSessions.filter { session ->
+            session.date.toLocalDateOrNull()?.let { YearMonth.from(it) == state.month } == true
+        }
+        val dayCounts = monthSessions
+            .groupBy { it.date.toLocalDateOrNull()?.dayOfMonth ?: 0 }
+            .mapValues { it.value.size }
+
+        val filtered = when (state.filter) {
+            CalendarFilter.ALL -> state.allSessions
+            CalendarFilter.PENDING -> state.pendingSessions
+            else -> state.allSessions.filter { state.filter.matchesCategory(it.category) }
+        }
+
+        val selected = if (state.filter == CalendarFilter.PENDING) {
+            state.pendingSessions
+        } else {
+            filtered.filter { it.date == state.selectedDate }
+                .sortedByDescending { it.createdAt }
+        }
+
+        return state.copy(
+            monthDayCounts = dayCounts,
+            selectedSessions = selected,
+            comparisons = repository.buildComparisons(filtered)
+        )
+    }
+
+    companion object {
+        fun factory(
+            repository: ReadingRepository,
+            settingsRepository: SettingsRepository
+        ) = viewModelFactory {
+            initializer { CalendarViewModel(repository, settingsRepository) }
+        }
+    }
+}

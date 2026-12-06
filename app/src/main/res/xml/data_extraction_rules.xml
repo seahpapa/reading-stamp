@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<data-extraction-rules>
+    <cloud-backup>
+        <include domain="file" path="audio/" />
+        <include domain="file" path="photos/" />
+        <include domain="database" path="readingstamp.db" />
+    </cloud-backup>
+    <device-transfer>
+        <include domain="file" path="audio/" />
+        <include domain="file" path="photos/" />
+        <include domain="database" path="readingstamp.db" />
+    </device-transfer>
+</data-extraction-rules>
