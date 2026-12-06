@@ -54,6 +54,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.syntaxerror.readingstamp.R
 import com.syntaxerror.readingstamp.data.repository.AppSettings
 import com.syntaxerror.readingstamp.media.TtsNarrator
 import com.syntaxerror.readingstamp.ui.components.ParentQuizDialog
@@ -396,7 +397,7 @@ fun SettingsScreen(
                 Spacer(Modifier.height(12.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button(
-                        onClick = { exportLauncher.launch("ReadingStamp_backup.zip") },
+                        onClick = { exportLauncher.launch(context.getString(R.string.backup_file_name)) },
                         enabled = !state.isBusy,
                         shape = RoundedCornerShape(50)
                     ) { Text("내보내기") }
@@ -445,7 +446,7 @@ fun SettingsScreen(
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 Text(
-                    "리딩스탬프 v1.0.0 · 100% 무료 · 광고 없음",
+                    "또박리딩 v1.0.0 · 100% 무료 · 광고 없음",
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )

@@ -32,7 +32,7 @@ object ShareHelper {
             } else {
                 type = "text/plain"
             }
-            putExtra(Intent.EXTRA_SUBJECT, "ReadingStamp · ${session.title}")
+            putExtra(Intent.EXTRA_SUBJECT, "또박리딩 · ${session.title}")
             putExtra(Intent.EXTRA_TEXT, summary)
         }
 
@@ -52,6 +52,6 @@ object ShareHelper {
         if (session.selfRating in 1..3) {
             appendLine("아이 스스로 ${"⭐".repeat(session.selfRating)}")
         }
-        append("ReadingStamp · 리딩스탬프")
+        append("또박리딩 · 리딩 기록")
     }
 }

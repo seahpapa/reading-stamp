@@ -84,6 +84,7 @@ import com.syntaxerror.readingstamp.ui.components.categoryColor
 import com.syntaxerror.readingstamp.ui.theme.Coral
 import com.syntaxerror.readingstamp.ui.theme.Teal
 import com.syntaxerror.readingstamp.util.ShareHelper
+import android.widget.Toast
 import java.io.File
 
 @Composable
@@ -487,7 +488,17 @@ fun DetailScreen(
                     onClick = {
                         showDeleteConfirm = false
                         player.stop()
-                        viewModel.deleteSession(onDeleted = onBack)
+                        viewModel.deleteSession { filesRemoved ->
+                            if (!filesRemoved) {
+                                // 기록은 지워졌지만 파일 일부가 남았다는 사실을 화면이 닫힌 뒤에도 알 수 있게 한다.
+                                Toast.makeText(
+                                    context,
+                                    "기록은 지웠지만 녹음·사진 파일 일부를 지우지 못했어요. 다음 정리 때 다시 시도해요.",
+                                    Toast.LENGTH_LONG
+                                ).show()
+                            }
+                            onBack()
+                        }
                     }
                 ) { Text("지우기") }
             },

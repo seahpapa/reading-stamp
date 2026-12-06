@@ -45,9 +45,20 @@ data class ExtractedText(
  */
 class OcrTextExtractor(private val context: Context) {
 
-    private val recognizer: TextRecognizer by lazy {
-        TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
-    }
+    /**
+     * OCR 엔진은 실제로 필요할 때 한 번만 만든다.
+     * 예전에는 `by lazy`라 OCR을 한 번도 쓰지 않고 화면만 닫아도 close()가 엔진을
+     * 강제로 만들었다가 닫았다. 이제는 만들어진 경우에만 닫는다.
+     */
+    private val recognizerLock = Any()
+    private var recognizerInstance: TextRecognizer? = null
+
+    private val recognizer: TextRecognizer
+        get() = synchronized(recognizerLock) {
+            recognizerInstance ?: TextRecognition
+                .getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
+                .also { recognizerInstance = it }
+        }
 
     suspend fun extract(files: List<File>): ExtractedText = withContext(Dispatchers.IO) {
         if (files.isEmpty()) {
@@ -97,8 +108,12 @@ class OcrTextExtractor(private val context: Context) {
         return pieces
     }
 
+    /** 실제로 생성된 엔진만 닫는다. 생성 전이면 아무 것도 하지 않는다. */
     fun close() {
-        runCatching { recognizer.close() }
+        val target = synchronized(recognizerLock) {
+            recognizerInstance.also { recognizerInstance = null }
+        }
+        if (target != null) runCatching { target.close() }
     }
 
     // -------------------------------------------------------------- internal
@@ -168,11 +183,24 @@ class TtsNarrator(context: Context) {
 
     private val appContext = context.applicationContext
 
+    /**
+     * tts·ready·initializing·pending은 UI 스레드와 TTS 초기화 콜백 스레드가 함께 만진다.
+     * 한 번에 한 스레드만 접근하도록 lock으로 감싼다.
+     */
+    private val lock = Any()
+
+    @Volatile
     private var tts: TextToSpeech? = null
+
+    @Volatile
     private var ready = false
+
     private var initializing = false
     private var voiceLocale: String = LOCALE_US
     private val pending = mutableListOf<() -> Unit>()
+
+    /** 초기화 시도 횟수. shutdown() 뒤에 도착한 옛 콜백을 무시하는 데 쓴다. */
+    private var initGeneration = 0
 
     private val _isSpeaking = MutableStateFlow(false)
     val isSpeaking: StateFlow<Boolean> = _isSpeaking.asStateFlow()
@@ -203,23 +231,85 @@ class TtsNarrator(context: Context) {
     }
 
     fun ensureReady(action: (() -> Unit)? = null) {
-        if (ready) {
-            action?.invoke()
+        var runImmediately = false
+        var startInitializing = false
+        var generation = 0
+
+        synchronized(lock) {
+            when {
+                ready -> runImmediately = true
+                initializing -> {
+                    // 초기화가 끝날 때 실행할 목록에 넣어 둔다.
+                    action?.let { pending += it }
+                }
+
+                else -> {
+                    // 실패한 뒤에는 initializing이 반드시 false로 돌아와 있으므로 다시 시도한다.
+                    initializing = true
+                    startInitializing = true
+                    initGeneration++
+                    generation = initGeneration
+                    action?.let { pending += it }
+                }
+            }
+        }
+
+        if (runImmediately) {
+            invokeSafely(action)
             return
         }
-        action?.let { pending += it }
-        if (initializing) return
-        initializing = true
-        tts = TextToSpeech(appContext) { status ->
-            ready = status == TextToSpeech.SUCCESS
-            if (ready) {
-                tts?.setOnUtteranceProgressListener(listener)
-                applyLanguage(voiceLocale)
-            }
-            val actions = pending.toList()
-            pending.clear()
-            actions.forEach { runCatching { it() } }
+        if (startInitializing) {
+            val attempt = generation
+            tts = TextToSpeech(appContext) { status -> onInitialized(status, attempt) }
         }
+    }
+
+    /**
+     * TTS 초기화 콜백. 성공·실패와 관계없이 initializing을 반드시 되돌리고,
+     * 실제로 준비된(ready) 경우에만 대기 중이던 요청을 실행한다.
+     */
+    private fun onInitialized(status: Int, attempt: Int) {
+        val actions: List<() -> Unit>
+        var stale = false
+        synchronized(lock) {
+            // shutdown() 뒤에 도착한 옛 시도의 콜백은 상태를 건드리지 않는다.
+            if (attempt != initGeneration) {
+                stale = true
+                actions = emptyList()
+            } else {
+                ready = status == TextToSpeech.SUCCESS
+                initializing = false
+                actions = if (ready) pending.toList() else emptyList()
+                // 기기 상태 때문에 초기화가 실패하면 대기 요청은 버린다(엉뚱한 문장이 나중에 재생되지 않도록).
+                pending.clear()
+            }
+        }
+        if (stale) return
+
+        val engine = synchronized(lock) { tts }
+        if (engine == null) {
+            // 초기화 도중 shutdown()이 불린 경우: 새 엔진이 없다면 준비 상태로 두지 않는다.
+            synchronized(lock) { ready = false }
+            return
+        }
+
+        if (!ready) {
+            // 실패한 엔진은 정리한다. 다음 요청 때 새로 초기화를 시도한다.
+            val dead = synchronized(lock) { tts.also { tts = null } }
+            runCatching { dead?.shutdown() }
+            _isSpeaking.value = false
+            _speakingIndex.value = -1
+            return
+        }
+
+        engine.setOnUtteranceProgressListener(listener)
+        applyLanguage(voiceLocale)
+        actions.forEach { invokeSafely(it) }
+    }
+
+    private fun invokeSafely(action: (() -> Unit)?) {
+        if (action == null) return
+        runCatching { action() }
     }
 
     fun setVoice(localeTag: String) {
@@ -256,12 +346,15 @@ class TtsNarrator(context: Context) {
     }
 
     fun shutdown() {
-        runCatching { tts?.stop() }
-        runCatching { tts?.shutdown() }
-        tts = null
-        ready = false
-        initializing = false
-        pending.clear()
+        val engine = synchronized(lock) {
+            ready = false
+            initializing = false
+            initGeneration++
+            pending.clear()
+            tts.also { tts = null }
+        }
+        runCatching { engine?.stop() }
+        runCatching { engine?.shutdown() }
         _isSpeaking.value = false
         _speakingIndex.value = -1
     }

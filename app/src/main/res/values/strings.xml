@@ -2,25 +2,25 @@
 <resources>
 
     <!-- 앱 -->
-    <string name="app_name">리딩스탬프</string>
-    <string name="app_name_full">ReadingStamp · 리딩스탬프</string>
+    <string name="app_name">또박리딩</string>
+    <string name="app_name_full">또박리딩 · ReadingStamp</string>
     <string name="app_tagline">매일 영어 리딩을 기록하고 확인해요</string>
 
     <!-- 알림 -->
-    <string name="notification_channel_name">리딩 리마인더</string>
+    <string name="notification_channel_name">또박리딩 리마인더</string>
     <string name="notification_channel_description">매일 정해진 시간에 리딩을 알려드려요.</string>
-    <string name="notification_title">리딩 스탬프 시간이에요 📚</string>
+    <string name="notification_title">또박리딩 시간이에요 📚</string>
     <string name="notification_body">오늘의 영어 리딩을 녹음해 볼까요?</string>
 
     <!-- 파일 공유 -->
     <string name="share_chooser_title">리딩 기록 공유</string>
-    <string name="share_summary_header">ReadingStamp · 리딩 기록</string>
+    <string name="share_summary_header">또박리딩 · 리딩 기록</string>
 
     <!-- 권한 안내 -->
     <string name="permission_mic_rationale">녹음하려면 마이크 권한이 필요해요.</string>
     <string name="permission_notification_rationale">리딩 알림을 받으려면 알림 권한이 필요해요.</string>
 
     <!-- 백업 -->
-    <string name="backup_file_name">ReadingStamp_backup.zip</string>
+    <string name="backup_file_name">TtobakReading_backup.zip</string>
 
 </resources>

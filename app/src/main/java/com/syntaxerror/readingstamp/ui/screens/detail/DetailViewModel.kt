@@ -110,12 +110,13 @@ class DetailViewModel(
         }
     }
 
-    fun deleteSession(onDeleted: () -> Unit) {
+    /** [onDeleted]는 파일까지 모두 지웠는지(성공 여부)를 받아 화면을 닫는다. */
+    fun deleteSession(onDeleted: (filesRemoved: Boolean) -> Unit) {
         viewModelScope.launch {
             runCatching { repository.deleteSession(sessionId) }
-                .onSuccess {
+                .onSuccess { filesRemoved ->
                     _uiState.update { it.copy(deleted = true) }
-                    onDeleted()
+                    onDeleted(filesRemoved)
                 }
                 .onFailure {
                     _uiState.update { it.copy(message = "기록을 지우지 못했어요.") }

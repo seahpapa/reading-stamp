@@ -124,21 +124,19 @@ class ReadingRepository(
 
     /**
      * 세션과 연결된 오디오·사진 파일을 지운 뒤 DB 행을 지운다.
-     * 파일 삭제가 실패해도 DB는 지우되, 결과에 실패 여부를 담아 돌려준다.
+     * DB 행은 항상 지우되(목록에 남지 않도록), 파일을 모두 지웠는지의 여부를 돌려준다.
+     * 남은 파일은 시작 시 cleanupOrphanFiles()가 다시 정리한다.
      */
     suspend fun deleteSession(id: Long): Boolean {
         val session = dao.getById(id) ?: return true
-        var filesRemoved = true
-        runCatching {
-            files.deleteAudio(session.audioPath)
-            files.deletePhotos(session.photoPaths)
-        }.onFailure { filesRemoved = false }
+        val audioRemoved = runCatching { files.deleteAudio(session.audioPath) }.getOrDefault(false)
+        val photosRemoved = runCatching { files.deletePhotos(session.photoPaths) }.getOrDefault(false)
         dao.delete(session)
-        return filesRemoved
+        return audioRemoved && photosRemoved
     }
 
-    /** 저장에 실패한 녹음 파일을 정리할 때 사용한다. */
-    fun deleteAudioFile(name: String?) = files.deleteAudio(name)
+    /** 저장에 실패한 녹음 파일을 정리할 때 사용한다. 지우지 못하면 false. */
+    fun deleteAudioFile(name: String?): Boolean = files.deleteAudio(name)
 
     suspend fun getSessions(profileId: Long): List<ReadingSessionEntity> = dao.getAll(profileId)
 

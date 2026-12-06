@@ -3,6 +3,7 @@ package com.syntaxerror.readingstamp.media
 import android.content.Context
 import android.net.Uri
 import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
@@ -46,15 +47,35 @@ class AudioPlayerManager(private val context: Context) {
     private val _currentPath = MutableStateFlow<String?>(null)
     val currentPath: StateFlow<String?> = _currentPath.asStateFlow()
 
+    /** 재생 오류 안내 문구. null이면 정상. UI에서 안내 배너로 보여 준다. */
+    private val _errorMessage = MutableStateFlow<String?>(null)
+    val errorMessage: StateFlow<String?> = _errorMessage.asStateFlow()
+
     fun isCurrent(file: File?): Boolean =
         file != null && _currentPath.value == file.absolutePath
 
-    /** файл이 바뀌면 처음부터, 같은 файл이면 이어서 재생한다. */
+    /** 재생 오류 안내를 닫을 때 사용한다. */
+    fun clearError() {
+        _errorMessage.value = null
+    }
+
+    /** 파일이 바뀌면 처음부터, 같은 파일이면 이어서 재생한다. */
     fun play(file: File, restart: Boolean = false) {
         if (released) return
+        // 파일이 없거나 비어 있으면 플레이어를 준비하기 전에 바로 알려 준다.
+        if (!file.exists() || file.length() == 0L) {
+            _isPlaying.value = false
+            stopTicker()
+            _positionMs.value = 0L
+            _durationMs.value = 0L
+            _currentPath.value = null
+            _errorMessage.value = "녹음 파일을 찾을 수 없어요. 파일이 지워졌거나 손상되었을 수 있어요."
+            return
+        }
         val exo = ensurePlayer()
         val path = file.absolutePath
         if (_currentPath.value != path || restart) {
+            _errorMessage.value = null
             exo.setMediaItem(MediaItem.fromUri(Uri.fromFile(file)))
             exo.prepare()
             _positionMs.value = 0L
@@ -106,6 +127,7 @@ class AudioPlayerManager(private val context: Context) {
         _isPlaying.value = false
         _positionMs.value = 0L
         _durationMs.value = 0L
+        _errorMessage.value = null
         tickerJob?.cancel()
         tickerJob = null
     }
@@ -142,9 +164,39 @@ class AudioPlayerManager(private val context: Context) {
                     }
                 }
             }
+
+            /**
+             * 파일이 손상되었거나 사라진 경우가 여기로 온다.
+             * 재생 상태·진행률 타이머를 초기화하고, UI가 안내할 수 있도록 오류 문구를 남긴다.
+             */
+            override fun onPlayerError(error: PlaybackException) {
+                _isPlaying.value = false
+                _positionMs.value = 0L
+                _durationMs.value = 0L
+                stopTicker()
+                _errorMessage.value = describePlaybackError(error)
+            }
         })
         player = exo
         return exo
+    }
+
+    private fun describePlaybackError(error: PlaybackException): String = when (error.errorCode) {
+        PlaybackException.ERROR_CODE_IO_FILE_NOT_FOUND,
+        PlaybackException.ERROR_CODE_IO_NO_PERMISSION ->
+            "녹음 파일을 열 수 없어요. 파일이 지워졌는지 확인해 주세요."
+
+        PlaybackException.ERROR_CODE_PARSING_CONTAINER_MALFORMED,
+        PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED,
+        PlaybackException.ERROR_CODE_PARSING_MANIFEST_MALFORMED ->
+            "녹음 파일이 손상되어 재생할 수 없어요."
+
+        else -> "녹음 파일을 재생하지 못했어요. 잠시 후 다시 시도해 주세요."
+    }
+
+    private fun stopTicker() {
+        tickerJob?.cancel()
+        tickerJob = null
     }
 
     private fun updatePosition() {

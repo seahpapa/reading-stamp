@@ -1,6 +1,7 @@
-# ReadingStamp · 리딩스탬프
+# 또박리딩 (ReadingStamp)
 
 초등학생 자녀의 **매일 영어 리딩 숙제를 기록·확인·보관**하는 안드로이드 앱입니다.
+(Kotlin 클래스명·패키지 `com.syntaxerror.readingstamp` 등 영문 식별자는 그대로 두고, 스토어 표시 이름만 **또박리딩**으로 바꿨습니다.)
 설계서 **v2.1 (v1.0 무료 출시 확정본)** 을 그대로 구현했습니다.
 
 - **100% 무료 · 100% 무광고** (v1.0)
@@ -177,4 +178,4 @@ ChildProfileEntity(id, name, dailyGoalMin, weeklyGoalDays, createdAt)
 
 ---
 
-© 2026 ReadingStamp. 개인 학습용으로 제작되었습니다.
+© 2026 또박리딩 (ReadingStamp). 개인 학습용으로 제작되었습니다.

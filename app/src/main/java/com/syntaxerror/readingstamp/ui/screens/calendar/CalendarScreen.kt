@@ -35,6 +35,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
@@ -84,6 +85,15 @@ fun CalendarScreen(
     val player = viewModel.player
     val isPlaying by player.isPlaying.collectAsStateWithLifecycle()
     val currentPath by player.currentPath.collectAsStateWithLifecycle()
+    val playbackError by player.errorMessage.collectAsStateWithLifecycle()
+
+    // 손상·누락된 녹음을 재생하려 할 때 안내한다.
+    LaunchedEffect(playbackError) {
+        playbackError?.let {
+            snackbarHostState.showSnackbar(it)
+            player.clearError()
+        }
+    }
 
     DisposableEffect(player) {
         onDispose { player.pause() }

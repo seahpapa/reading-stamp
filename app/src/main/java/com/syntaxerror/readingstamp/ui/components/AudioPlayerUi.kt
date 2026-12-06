@@ -88,6 +88,7 @@ fun AudioScrubber(
 ) {
     val position by player.positionMs.collectAsStateWithLifecycle()
     val duration by player.durationMs.collectAsStateWithLifecycle()
+    val errorMessage by player.errorMessage.collectAsStateWithLifecycle()
     val isCurrent = file != null && player.isCurrent(file)
     val total = if (isCurrent) duration else 0L
     val pos = if (isCurrent) position else 0L
@@ -117,6 +118,14 @@ fun AudioScrubber(
                 text = formatMillis(total),
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        if (errorMessage != null) {
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = errorMessage.orEmpty(),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.error
             )
         }
     }

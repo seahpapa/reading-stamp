@@ -141,18 +141,34 @@ class FileStore(private val context: Context) {
 
     // ------------------------------------------------------------------ 삭제
 
-    fun deleteAudio(name: String?) {
-        if (name.isNullOrBlank()) return
-        runCatching { File(audioDirectory, name).delete() }
+    /**
+     * 녹음 파일을 지운다.
+     * 지우지 못했으면(잠김·권한 등) false를 돌려주어 호출한 쪽이 실패를 알 수 있게 한다.
+     */
+    fun deleteAudio(name: String?): Boolean {
+        if (name.isNullOrBlank()) return true
+        return deleteFile(File(audioDirectory, name))
     }
 
-    fun deletePhoto(name: String?) {
-        if (name.isNullOrBlank()) return
-        runCatching { File(photoDirectory, name).delete() }
+    /** 사진 파일을 지운다. 지우지 못했으면 false. */
+    fun deletePhoto(name: String?): Boolean {
+        if (name.isNullOrBlank()) return true
+        return deleteFile(File(photoDirectory, name))
     }
 
-    fun deletePhotos(names: List<String>) {
-        names.forEach(::deletePhoto)
+    /** 사진 여러 장을 지운다. 한 장이라도 못 지우면 false. */
+    fun deletePhotos(names: List<String>): Boolean {
+        var allRemoved = true
+        names.forEach { name ->
+            if (!deletePhoto(name)) allRemoved = false
+        }
+        return allRemoved
+    }
+
+    /** 이미 없는 파일은 성공으로 본다. 예외가 나도 false만 돌려주고 밖으로 던지지 않는다. */
+    private fun deleteFile(file: File): Boolean {
+        if (!file.exists()) return true
+        return runCatching { file.delete() || !file.exists() }.getOrDefault(false)
     }
 
     // ------------------------------------------------------------------ 용량

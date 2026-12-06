@@ -57,14 +57,19 @@ class AudioRecorderManager(private val context: Context) {
     @SuppressLint("MissingPermission")
     fun start(file: File): Boolean {
         if (released || _state.value != State.IDLE) return false
+        // prepare()/start() 중 예외가 나도 catch에서 확실히 해제할 수 있도록 지역 변수로 들고 있는다.
+        var created: MediaRecorder? = null
         return try {
-            val created = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            val fresh = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 MediaRecorder(context)
             } else {
                 @Suppress("DEPRECATION")
                 MediaRecorder()
             }
-            created.apply {
+            created = fresh
+            // 마이크 점유 등으로 prepare()/start()가 실패해도 release()되도록 필드에 먼저 넘긴다.
+            recorder = fresh
+            fresh.apply {
                 setAudioSource(MediaRecorder.AudioSource.MIC)
                 setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
                 setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
@@ -75,7 +80,6 @@ class AudioRecorderManager(private val context: Context) {
                 prepare()
                 start()
             }
-            recorder = created
             outputFile = file
             startedAtMs = SystemClock.elapsedRealtime()
             pausedTotalMs = 0L
@@ -86,7 +90,11 @@ class AudioRecorderManager(private val context: Context) {
             startTicker()
             true
         } catch (t: Throwable) {
-            releaseRecorder()
+            // recorder 필드와 지역 변수 중 어느 쪽이든 네이티브 마이크 자원을 남기지 않는다.
+            recorder = null
+            runCatching { created?.reset() }
+            runCatching { created?.release() }
+            outputFile = null
             runCatching { file.delete() }
             _state.value = State.IDLE
             false
