@@ -86,8 +86,8 @@ interface ReadingDao {
     fun observeCountOnDate(profileId: Long, date: String): Flow<Int>
 
     @Query(
-        "SELECT DISTINCT title FROM reading_sessions WHERE profileId = :profileId " +
-            "AND title != '' ORDER BY createdAt DESC LIMIT :limit"
+        "SELECT title FROM reading_sessions WHERE profileId = :profileId " +
+            "AND title != '' GROUP BY title ORDER BY MAX(createdAt) DESC LIMIT :limit"
     )
     fun observeRecentTitles(profileId: Long, limit: Int): Flow<List<String>>
 
