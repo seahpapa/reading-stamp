@@ -171,10 +171,16 @@ class ReadingRepository(
         val monthDays = distinctDates.count {
             it.year == today.year && it.monthValue == today.monthValue
         }
+        val monthCount = sessions.count { session ->
+            session.date.toLocalDateOrNull()?.let {
+                it.year == today.year && it.monthValue == today.monthValue
+            } == true
+        }
         return ReadingStats(
             todayDone = todaySessions.isNotEmpty(),
             todayCount = todaySessions.size,
             monthDays = monthDays,
+            monthCount = monthCount,
             streakDays = computeStreak(distinctDates, today),
             totalSessions = sessions.size,
             pendingCount = sessions.count { !it.parentChecked }

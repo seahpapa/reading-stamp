@@ -100,7 +100,12 @@ fun AudioScrubber(
             onValueChange = { value ->
                 if (total > 0L) player.seekTo((value * total).toLong())
             },
-            enabled = total > 0L
+            enabled = total > 0L,
+            colors = androidx.compose.material3.SliderDefaults.colors(
+                thumbColor = MaterialTheme.colorScheme.primary,
+                activeTrackColor = MaterialTheme.colorScheme.primary,
+                inactiveTrackColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
+            )
         )
         Row(
             modifier = Modifier
@@ -180,9 +185,9 @@ fun Waveform(
             val barHeight = (4 + amplitude * (height.value - 6)).dp
             Box(
                 modifier = Modifier
-                    .width(3.dp)
+                    .width(3.5.dp)
                     .height(barHeight)
-                    .background(barColor.copy(alpha = 0.55f), CircleShape)
+                    .background(barColor, CircleShape)
             )
         }
     }

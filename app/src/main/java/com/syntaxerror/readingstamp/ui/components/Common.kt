@@ -1,9 +1,11 @@
 package com.syntaxerror.readingstamp.ui.components
 
+import com.syntaxerror.readingstamp.ui.theme.Dimens
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Matrix
 import android.view.View
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -16,6 +18,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -24,15 +27,13 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.StarBorder
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.produceState
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -42,6 +43,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -49,29 +51,39 @@ import androidx.exifinterface.media.ExifInterface
 import com.syntaxerror.readingstamp.data.model.ReadingCategory
 import com.syntaxerror.readingstamp.data.model.StickerType
 import com.syntaxerror.readingstamp.ui.theme.Amber
-import com.syntaxerror.readingstamp.ui.theme.Coral
-import com.syntaxerror.readingstamp.ui.theme.Teal
+import com.syntaxerror.readingstamp.ui.theme.Blue
+import com.syntaxerror.readingstamp.ui.theme.BlueSoft
+import com.syntaxerror.readingstamp.ui.theme.CardBorder
+import com.syntaxerror.readingstamp.ui.theme.CardWhite
+import com.syntaxerror.readingstamp.ui.theme.PhotoPlaceholder
+import com.syntaxerror.readingstamp.ui.theme.Success
+import com.syntaxerror.readingstamp.ui.theme.SuccessBorder
+import com.syntaxerror.readingstamp.ui.theme.SuccessSoft
+import com.syntaxerror.readingstamp.ui.theme.TextMain
+import com.syntaxerror.readingstamp.ui.theme.TextSub
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
 
 // ------------------------------------------------------------------ 카드/레이아웃
 
+/** 목업 카드: 흰색 · 20dp 모서리 · 옅은 테두리 · 그림자 없음. */
 @Composable
 fun SectionCard(
     modifier: Modifier = Modifier,
-    color: Color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+    color: Color = CardWhite,
+    borderColor: Color = CardBorder,
+    contentPadding: androidx.compose.foundation.layout.PaddingValues =
+        androidx.compose.foundation.layout.PaddingValues(horizontal = Dimens.cardPaddingH, vertical = Dimens.cardPaddingV),
     content: @Composable ColumnScope.() -> Unit
 ) {
     Surface(
         modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(24.dp),
-        color = color
+        shape = RoundedCornerShape(Dimens.cardCorner),
+        color = color,
+        border = BorderStroke(Dimens.cardBorder, borderColor)
     ) {
-        Column(
-            modifier = Modifier.padding(horizontal = 18.dp, vertical = 16.dp),
-            content = content
-        )
+        Column(modifier = Modifier.padding(contentPadding), content = content)
     }
 }
 
@@ -79,7 +91,6 @@ fun SectionCard(
 fun SectionTitle(
     title: String,
     subtitle: String? = null,
-    emoji: String? = null,
     trailing: (@Composable () -> Unit)? = null
 ) {
     Row(
@@ -88,19 +99,17 @@ fun SectionTitle(
     ) {
         Column(modifier = Modifier.weight(1f)) {
             Text(
-                text = buildString {
-                    if (emoji != null) append("$emoji ")
-                    append(title)
-                },
+                text = title,
                 style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold
+                fontWeight = FontWeight.Bold,
+                color = TextMain
             )
             if (subtitle != null) {
-                Spacer(Modifier.height(2.dp))
+                Spacer(Modifier.height(3.dp))
                 Text(
                     text = subtitle,
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = TextSub
                 )
             }
         }
@@ -109,28 +118,12 @@ fun SectionTitle(
 }
 
 @Composable
-fun StatColumn(value: String, label: String, accent: Color, modifier: Modifier = Modifier) {
-    Column(modifier = modifier, horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(
-            text = value,
-            style = MaterialTheme.typography.headlineSmall,
-            fontWeight = FontWeight.Bold,
-            color = accent
-        )
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-    }
-}
-
-@Composable
 fun Pill(
     text: String,
     color: Color,
     textColor: Color = Color.White,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    fontWeight: FontWeight = FontWeight.SemiBold
 ) {
     Surface(
         modifier = modifier,
@@ -142,20 +135,46 @@ fun Pill(
             modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
             style = MaterialTheme.typography.labelSmall,
             color = textColor,
+            fontWeight = fontWeight
+        )
+    }
+}
+
+/** 초록 '완료' 알약. */
+@Composable
+fun DonePill(text: String = "완료", modifier: Modifier = Modifier) {
+    Surface(
+        modifier = modifier,
+        shape = RoundedCornerShape(50),
+        color = SuccessSoft,
+        border = BorderStroke(1.dp, SuccessBorder)
+    ) {
+        Text(
+            text = text,
+            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+            style = MaterialTheme.typography.labelSmall,
+            color = Success,
             fontWeight = FontWeight.SemiBold
         )
     }
 }
 
+/** 회색 '대기' 알약. */
 @Composable
-fun Dot() {
-    Box(
-        Modifier
-            .padding(horizontal = 6.dp)
-            .size(3.dp)
-            .clip(CircleShape)
-            .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f))
-    )
+fun WaitingPill(text: String = "확인 대기중", modifier: Modifier = Modifier) {
+    Surface(
+        modifier = modifier,
+        shape = RoundedCornerShape(50),
+        color = BlueSoft
+    ) {
+        Text(
+            text = text,
+            modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp),
+            style = MaterialTheme.typography.labelSmall,
+            color = Blue,
+            fontWeight = FontWeight.Medium
+        )
+    }
 }
 
 @Composable
@@ -178,19 +197,13 @@ fun EmptyState(
         Text(
             text = description,
             style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
+            color = TextSub,
+            modifier = Modifier.padding(horizontal = 18.dp)
         )
     }
 }
 
 // ------------------------------------------------------------------ 카테고리
-
-fun categoryColor(category: ReadingCategory): Color = when (category) {
-    ReadingCategory.NEWS -> Teal
-    ReadingCategory.BOOK -> Coral
-    ReadingCategory.TEXTBOOK -> Amber
-    ReadingCategory.ETC -> Color(0xFF8B7FD6)
-}
 
 @Composable
 fun CategoryChip(
@@ -198,16 +211,45 @@ fun CategoryChip(
     selected: Boolean,
     onClick: () -> Unit
 ) {
-    FilterChip(
-        selected = selected,
+    Surface(
         onClick = onClick,
-        label = { Text("${category.emoji} ${category.label}", style = MaterialTheme.typography.labelMedium) },
         shape = RoundedCornerShape(50),
-        colors = FilterChipDefaults.filterChipColors(
-            selectedContainerColor = categoryColor(category).copy(alpha = 0.18f),
-            selectedLabelColor = MaterialTheme.colorScheme.onSurface
+        color = if (selected) Blue else CardWhite,
+        border = if (selected) null else BorderStroke(1.dp, CardBorder),
+        modifier = Modifier.heightIn(min = Dimens.chipHeight)
+    ) {
+        Box(
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = category.label,
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                color = if (selected) Color.White else TextMain,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+/** 날짜별 기록 카드에 붙는 작은 유형 표시. */
+@Composable
+fun CategoryTag(category: ReadingCategory, modifier: Modifier = Modifier) {
+    Surface(
+        modifier = modifier,
+        shape = RoundedCornerShape(50),
+        color = BlueSoft
+    ) {
+        Text(
+            text = category.label,
+            modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp),
+            style = MaterialTheme.typography.labelSmall,
+            color = Blue,
+            fontWeight = FontWeight.Medium
         )
-    )
+    }
 }
 
 // ------------------------------------------------------------------ 별점 / 스티커
@@ -228,7 +270,7 @@ fun StarRatingSelector(
             Icon(
                 imageVector = if (index <= rating) Icons.Filled.Star else Icons.Filled.StarBorder,
                 contentDescription = "${index}점",
-                tint = if (index <= rating) Amber else MaterialTheme.colorScheme.outline,
+                tint = if (index <= rating) Amber else CardBorder,
                 modifier = Modifier
                     .size(starSize)
                     .padding(horizontal = 4.dp)
@@ -250,13 +292,14 @@ fun StarRatingDisplay(
             Icon(
                 imageVector = if (index < rating) Icons.Filled.Star else Icons.Filled.StarBorder,
                 contentDescription = null,
-                tint = if (index < rating) Amber else MaterialTheme.colorScheme.outline,
+                tint = if (index < rating) Amber else CardBorder,
                 modifier = Modifier.size(starSize)
             )
         }
     }
 }
 
+/** 부모 칭찬 스티커. 목업처럼 글자만 있는 칩 3개. */
 @Composable
 fun StickerPicker(
     selected: StickerType,
@@ -265,22 +308,106 @@ fun StickerPicker(
 ) {
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         listOf(StickerType.THUMBS_UP, StickerType.CLAP, StickerType.STAR).forEach { sticker ->
-            FilterChip(
-                selected = selected == sticker,
+            val isSelected = selected == sticker
+            Surface(
+                onClick = { onSelect(sticker) },
                 enabled = enabled,
-                onClick = {
-                    onSelect(if (selected == sticker) StickerType.NONE else sticker)
-                },
-                label = {
-                    Text(
-                        "${sticker.emoji} ${sticker.label}",
-                        style = MaterialTheme.typography.labelMedium
-                    )
-                },
                 shape = RoundedCornerShape(50),
-                colors = FilterChipDefaults.filterChipColors(
-                    selectedContainerColor = Amber.copy(alpha = 0.2f)
+                color = if (isSelected) SuccessSoft else CardWhite,
+                border = BorderStroke(
+                    if (isSelected) 1.5.dp else 1.dp,
+                    if (isSelected) SuccessBorder else CardBorder
+                ),
+                modifier = Modifier
+                    .weight(1f)
+                    .heightIn(min = Dimens.touchMin)
+            ) {
+                Box(
+                    modifier = Modifier.padding(vertical = 11.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = sticker.label,
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
+                        color = when {
+                            !enabled -> TextSub.copy(alpha = 0.5f)
+                            isSelected -> Success
+                            else -> TextMain
+                        }
+                    )
+                }
+            }
+        }
+    }
+}
+
+// ------------------------------------------------------------------ 목록 행
+
+/**
+ * 설정·부모 모드에서 반복되는 목록 행.
+ * 오른쪽에 상태값과 스위치/화살표를 둘 수 있다.
+ */
+@Composable
+fun ListRow(
+    title: String,
+    subtitle: String? = null,
+    status: String? = null,
+    statusColor: Color = Blue,
+    onClick: (() -> Unit)? = null,
+    divider: Boolean = true,
+    trailing: (@Composable () -> Unit)? = null
+) {
+    Column(Modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .then(if (onClick != null) Modifier.clickable { onClick() } else Modifier)
+                .padding(vertical = 13.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = TextMain
                 )
+                if (subtitle != null) {
+                    Spacer(Modifier.height(3.dp))
+                    Text(
+                        text = subtitle,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = TextSub
+                    )
+                }
+            }
+            Spacer(Modifier.width(10.dp))
+            if (status != null) {
+                Text(
+                    text = status,
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = statusColor
+                )
+            }
+            if (trailing != null) {
+                Spacer(Modifier.width(6.dp))
+                trailing()
+            } else if (onClick != null) {
+                Spacer(Modifier.width(2.dp))
+                Icon(
+                    Icons.Rounded.ChevronRight,
+                    contentDescription = null,
+                    tint = TextSub.copy(alpha = 0.6f),
+                    modifier = Modifier.size(Dimens.iconMd)
+                )
+            }
+        }
+        if (divider) {
+            androidx.compose.material3.HorizontalDivider(
+                color = CardBorder,
+                thickness = Dimens.cardBorder
             )
         }
     }
@@ -320,10 +447,10 @@ fun PhotoImage(
         )
     } else {
         Box(
-            modifier = modifier.background(MaterialTheme.colorScheme.surfaceVariant),
+            modifier = modifier.background(PhotoPlaceholder),
             contentAlignment = Alignment.Center
         ) {
-            Text("🖼️", fontSize = 22.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("🖼️", fontSize = 22.sp, color = TextSub)
         }
     }
 }
@@ -356,6 +483,12 @@ fun KeepScreenOn(active: Boolean) {
 
 fun View.setKeepScreenOnCompat(active: Boolean) {
     keepScreenOn = active
+}
+
+/** 102 -> "01:42" (목업 타이머 표기). */
+fun formatTimer(totalSec: Int): String {
+    val safe = totalSec.coerceAtLeast(0)
+    return "%02d:%02d".format(safe / 60, safe % 60)
 }
 
 private fun decodePhoto(file: File, maxSize: Int): ImageBitmap? {

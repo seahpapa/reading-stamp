@@ -17,6 +17,10 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.time.LocalTime
@@ -29,6 +33,7 @@ data class SettingsUiState(
     val weeklyGoalDays: Int = 5,
     val audioUsageBytes: Long = 0L,
     val photoUsageBytes: Long = 0L,
+    val sessionCount: Int = 0,
     val isBusy: Boolean = false,
     val message: String? = null
 ) {
@@ -36,6 +41,7 @@ data class SettingsUiState(
         get() = "%02d:%02d".format(settings.reminderHour, settings.reminderMinute)
 }
 
+@OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 class SettingsViewModel(
     private val repository: ReadingRepository,
     private val settingsRepository: SettingsRepository,
@@ -77,6 +83,19 @@ class SettingsViewModel(
                 }
         }
         refreshStorage()
+
+        // 저장 공간 행에 보여 줄 녹음 건수
+        viewModelScope.launch {
+            settingsRepository.settings
+                .map { it.activeProfileId }
+                .distinctUntilChanged()
+                .flatMapLatest { profileId ->
+                    if (profileId == 0L) flowOf(emptyList()) else repository.observeSessions(profileId)
+                }
+                .collect { sessions ->
+                    _uiState.update { it.copy(sessionCount = sessions.size) }
+                }
+        }
     }
 
     fun updateName(name: String) {

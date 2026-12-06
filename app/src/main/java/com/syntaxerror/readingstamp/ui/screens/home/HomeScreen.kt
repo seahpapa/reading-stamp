@@ -1,5 +1,6 @@
 package com.syntaxerror.readingstamp.ui.screens.home
 
+import com.syntaxerror.readingstamp.ui.theme.Dimens
 import android.Manifest
 import android.content.pm.PackageManager
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -18,6 +19,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -34,18 +36,15 @@ import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PhotoCamera
 import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.VolumeUp
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -62,9 +61,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -76,33 +75,37 @@ import com.syntaxerror.readingstamp.ReadingStampApp
 import com.syntaxerror.readingstamp.data.local.ReadingSessionEntity
 import com.syntaxerror.readingstamp.data.model.ReadingCategory
 import com.syntaxerror.readingstamp.data.model.formatDuration
-import com.syntaxerror.readingstamp.data.model.formatFriendlyDate
-import com.syntaxerror.readingstamp.data.model.toDbDate
 import com.syntaxerror.readingstamp.media.AudioPlayerManager
 import com.syntaxerror.readingstamp.media.AudioRecorderManager
 import com.syntaxerror.readingstamp.media.RecordedAudio
 import com.syntaxerror.readingstamp.ui.components.AudioScrubber
 import com.syntaxerror.readingstamp.ui.components.CategoryChip
-import com.syntaxerror.readingstamp.ui.components.EmptyState
+import com.syntaxerror.readingstamp.ui.components.CategoryTag
 import com.syntaxerror.readingstamp.ui.components.KeepScreenOn
 import com.syntaxerror.readingstamp.ui.components.PhotoThumb
 import com.syntaxerror.readingstamp.ui.components.Pill
 import com.syntaxerror.readingstamp.ui.components.SectionCard
-import com.syntaxerror.readingstamp.ui.components.SectionTitle
 import com.syntaxerror.readingstamp.ui.components.StarRatingDisplay
 import com.syntaxerror.readingstamp.ui.components.StarRatingSelector
-import com.syntaxerror.readingstamp.ui.components.StatColumn
 import com.syntaxerror.readingstamp.ui.components.Waveform
-import com.syntaxerror.readingstamp.ui.components.categoryColor
-import com.syntaxerror.readingstamp.ui.theme.Amber
+import com.syntaxerror.readingstamp.ui.components.formatTimer
+import com.syntaxerror.readingstamp.ui.theme.Blue
+import com.syntaxerror.readingstamp.ui.theme.BlueSoft
+import com.syntaxerror.readingstamp.ui.theme.CardBorder
+import com.syntaxerror.readingstamp.ui.theme.CardWhite
 import com.syntaxerror.readingstamp.ui.theme.Coral
-import com.syntaxerror.readingstamp.ui.theme.Teal
+import com.syntaxerror.readingstamp.ui.theme.CoralSoft
+import com.syntaxerror.readingstamp.ui.theme.Success
+import com.syntaxerror.readingstamp.ui.theme.SuccessBorder
+import com.syntaxerror.readingstamp.ui.theme.TextMain
+import com.syntaxerror.readingstamp.ui.theme.TextSub
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.io.File
-import java.time.LocalDate
+import kotlin.math.abs
+import kotlin.math.sin
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun HomeScreen(
     viewModel: HomeViewModel,
@@ -120,7 +123,7 @@ fun HomeScreen(
     val recorder = viewModel.recorder
     val recorderState by recorder.state.collectAsStateWithLifecycle()
     val elapsedSec by recorder.elapsedSec.collectAsStateWithLifecycle()
-    var wave by remember { mutableStateOf(List(42) { 0.06f }) }
+    var wave by remember { mutableStateOf(List(36) { 0.06f }) }
     var recorded by remember { mutableStateOf<RecordedAudio?>(null) }
 
     val previewPlayer = viewModel.previewPlayer
@@ -160,6 +163,7 @@ fun HomeScreen(
         if (state.justSavedId != 0L) {
             previewPlayer.stop()
             recorded = null
+            wave = List(36) { 0.06f }
         }
     }
 
@@ -228,125 +232,115 @@ fun HomeScreen(
 
     var showListeningSheet by remember { mutableStateOf(false) }
 
+    val restWave = remember {
+        List(36) { index ->
+            0.14f + 0.30f * abs(sin(index * 0.61)).toFloat()
+        }
+    }
+
     // ---------------------------------------------------------------- 화면
     Box(Modifier.fillMaxSize()) {
-        Column(Modifier.fillMaxSize()) {
-            LazyColumn(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth(),
-                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 20.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                item {
-                    Column {
-                        Text(
-                            text = "오늘의 리딩",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Text(
-                            text = formatFriendlyDate(LocalDate.now().toDbDate()),
-                            style = MaterialTheme.typography.headlineSmall
-                        )
-                    }
-                }
-
-                item {
-                    SummaryBanner(
-                        state = state,
-                        onOpenCalendar = onOpenCalendar
-                    )
-                }
-
-                item {
-                    QuickStartCard(
-                        state = state,
-                        onCategory = viewModel::selectCategory,
-                        onTitle = viewModel::updateTitle,
-                        onRecentTitle = viewModel::useRecentTitle
-                    )
-                }
-
-                item {
-                    PhotoCard(
-                        state = state,
-                        photoFile = { name -> app.files.resolvePhoto(name) },
-                        onCamera = launchCamera,
-                        onGallery = {
-                            photoPickerLauncher.launch(
-                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                            )
-                        },
-                        onRemove = viewModel::removePhoto
-                    )
-                }
-
-                item {
-                    NativeListeningCard(
-                        state = state,
-                        onOpen = {
-                            showListeningSheet = true
-                            viewModel.extractTextIfNeeded()
-                        }
-                    )
-                }
-
-                if (state.todaySessions.isNotEmpty()) {
-                    item {
-                        SectionCard {
-                            SectionTitle(
-                                title = "오늘 기록 ${state.todaySessions.size}개",
-                                subtitle = "탭하면 녹음을 듣고 부모 확인을 할 수 있어요",
-                                emoji = "🗂️"
-                            )
-                            Spacer(Modifier.height(10.dp))
-                            state.todaySessions.take(4).forEach { session ->
-                                TodaySessionRow(
-                                    session = session,
-                                    onClick = { onOpenDetail(session.id) }
-                                )
-                            }
-                        }
-                    }
-                }
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(
+                start = Dimens.screenPadding,
+                end = Dimens.screenPadding,
+                top = Dimens.screenTop,
+                bottom = Dimens.screenBottom
+            ),
+            verticalArrangement = Arrangement.spacedBy(Dimens.cardGap)
+        ) {
+            item {
+                HeroCard(
+                    state = state,
+                    onOpenCalendar = onOpenCalendar
+                )
             }
 
-            RecordDock(
-                recorderState = recorderState,
-                elapsedSec = elapsedSec,
-                wave = wave,
-                recorded = recorded,
-                previewPlayer = previewPlayer,
-                previewPlaying = previewPlaying,
-                onStart = requestStart,
-                onPause = { recorder.pause() },
-                onResume = { recorder.resume() },
-                onStop = stopRecording,
-                onCancel = {
-                    recorder.cancel()
-                    recorded = null
-                },
-                onRetake = {
-                    previewPlayer.stop()
-                    recorded?.file?.delete()
-                    recorded = null
-                    requestStart()
-                },
-                onSave = {
-                    val result = recorded
-                    if (result == null) {
-                        scope.launch { snackbarHostState.showSnackbar("먼저 녹음해 주세요.") }
-                    } else if (!state.titleReady) {
-                        scope.launch { snackbarHostState.showSnackbar("책 제목을 먼저 입력해 주세요.") }
+            item {
+                ReadingSetupCard(
+                    state = state,
+                    onCategory = viewModel::selectCategory,
+                    onTitle = viewModel::updateTitle,
+                    onRecentTitle = viewModel::useRecentTitle
+                )
+            }
+
+            item {
+                PhotoCard(
+                    state = state,
+                    photoFile = { name -> app.files.resolvePhoto(name) },
+                    onCamera = launchCamera,
+                    onGallery = {
+                        photoPickerLauncher.launch(
+                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                        )
+                    },
+                    onRemove = viewModel::removePhoto
+                )
+            }
+
+            item {
+                RecordingCard(
+                    recorderState = recorderState,
+                    elapsedSec = elapsedSec,
+                    wave = if (recorderState == AudioRecorderManager.State.IDLE && recorded == null) {
+                        restWave
                     } else {
-                        viewModel.saveRecorded(result.file, result.durationSec)
+                        wave
+                    },
+                    recorded = recorded,
+                    previewPlayer = previewPlayer,
+                    previewPlaying = previewPlaying,
+                    onStart = requestStart,
+                    onPause = { recorder.pause() },
+                    onResume = { recorder.resume() },
+                    onStop = stopRecording,
+                    onCancel = {
+                        recorder.cancel()
+                        recorded = null
+                        wave = List(36) { 0.06f }
+                    },
+                    onRetake = {
+                        previewPlayer.stop()
+                        recorded?.file?.delete()
+                        recorded = null
+                        requestStart()
+                    },
+                    onSave = {
+                        val result = recorded
+                        if (result == null) {
+                            scope.launch { snackbarHostState.showSnackbar("먼저 녹음해 주세요.") }
+                        } else if (!state.titleReady) {
+                            scope.launch { snackbarHostState.showSnackbar("책 제목을 먼저 입력해 주세요.") }
+                        } else {
+                            viewModel.saveRecorded(result.file, result.durationSec)
+                        }
+                    },
+                    onPreviewToggle = {
+                        recorded?.let { previewPlayer.toggle(it.file) }
                     }
-                },
-                onPreviewToggle = {
-                    recorded?.let { previewPlayer.toggle(it.file) }
+                )
+            }
+
+            item {
+                NativeListeningCard(
+                    state = state,
+                    onOpen = {
+                        showListeningSheet = true
+                        viewModel.extractTextIfNeeded()
+                    }
+                )
+            }
+
+            if (state.todaySessions.isNotEmpty()) {
+                item {
+                    TodayCard(
+                        sessions = state.todaySessions,
+                        onOpenDetail = onOpenDetail
+                    )
                 }
-            )
+            }
         }
 
         if (showListeningSheet) {
@@ -391,7 +385,7 @@ fun HomeScreen(
                             else -> "별을 눌러 스스로 평가해 보세요"
                         },
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        color = TextSub
                     )
                 }
             },
@@ -407,123 +401,106 @@ fun HomeScreen(
     }
 }
 
-// ------------------------------------------------------------------ 요약 배너
+// ------------------------------------------------------------------ 히어로 카드
 
 @Composable
-private fun SummaryBanner(state: HomeUiState, onOpenCalendar: () -> Unit) {
-    Box(
+private fun HeroCard(state: HomeUiState, onOpenCalendar: () -> Unit) {
+    Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(28.dp))
-            .background(
-                Brush.linearGradient(
-                    listOf(Coral.copy(alpha = 0.16f), Amber.copy(alpha = 0.12f))
-                )
-            )
-            .padding(18.dp)
+            .clip(RoundedCornerShape(Dimens.cardCorner))
+            .background(Blue)
+            .padding(horizontal = 20.dp, vertical = 18.dp)
     ) {
-        Column {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "안녕, ${state.profileName}!",
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Text(
-                        text = "하루 목표 ${state.dailyGoalMin}분 리딩",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                Pill(
+        Row(verticalAlignment = Alignment.Top) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "${state.profileName}의 영어 리딩",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = Color.White.copy(alpha = 0.86f)
+                )
+                Spacer(Modifier.height(8.dp))
+                Text(
                     text = if (state.stats.streakDays > 0) {
-                        "🔥 ${state.stats.streakDays}일 연속"
+                        "연속 ${state.stats.streakDays}일째\n읽고 있어요!"
                     } else {
-                        "오늘부터 시작!"
+                        "오늘 첫 리딩을\n시작해 볼까요?"
                     },
-                    color = Coral
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = Color.White,
+                    lineHeight = 30.sp
                 )
             }
-
-            Spacer(Modifier.height(16.dp))
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceEvenly
+            Surface(
+                shape = RoundedCornerShape(50),
+                color = Color.White.copy(alpha = 0.18f)
             ) {
-                StatColumn(
-                    value = "${state.stats.monthDays}일",
-                    label = "이달 출석",
-                    accent = Teal,
-                    modifier = Modifier.weight(1f)
-                )
-                StatColumn(
-                    value = "${state.stats.todayCount}건",
-                    label = "오늘 기록",
-                    accent = Coral,
-                    modifier = Modifier.weight(1f)
-                )
-                StatColumn(
-                    value = if (state.stats.todayDone) "완료" else "아직",
-                    label = "오늘 상태",
-                    accent = Amber,
-                    modifier = Modifier.weight(1f)
+                Text(
+                    text = "이달 ${state.stats.monthCount}회",
+                    modifier = Modifier.padding(horizontal = 13.dp, vertical = 7.dp),
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = Color.White
                 )
             }
+        }
 
-            if (state.stats.pendingCount > 0) {
-                Spacer(Modifier.height(14.dp))
-                Surface(
-                    onClick = onOpenCalendar,
-                    shape = RoundedCornerShape(16.dp),
-                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.75f)
+        if (state.stats.pendingCount > 0) {
+            Spacer(Modifier.height(14.dp))
+            Surface(
+                onClick = onOpenCalendar,
+                shape = RoundedCornerShape(12.dp),
+                color = Color.White.copy(alpha = 0.16f)
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 12.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(
-                            Icons.Rounded.CalendarMonth,
-                            contentDescription = null,
-                            tint = Coral,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(Modifier.width(8.dp))
-                        Text(
-                            text = "확인 대기중 ${state.stats.pendingCount}건 · 부모 확인하기",
-                            style = MaterialTheme.typography.labelMedium,
-                            modifier = Modifier.weight(1f)
-                        )
-                        Icon(
-                            Icons.Rounded.ChevronRight,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
+                    Icon(
+                        Icons.Rounded.CalendarMonth,
+                        contentDescription = null,
+                        tint = Color.White,
+                        modifier = Modifier.size(17.dp)
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        text = "확인 대기중 ${state.stats.pendingCount}건 · 부모 확인하기",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = Color.White,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Icon(
+                        Icons.Rounded.ChevronRight,
+                        contentDescription = null,
+                        tint = Color.White,
+                        modifier = Modifier.size(17.dp)
+                    )
                 }
             }
         }
     }
 }
 
-// ------------------------------------------------------------------ 빠른 시작
+// ------------------------------------------------------------------ 읽을 것 입력
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun QuickStartCard(
+private fun ReadingSetupCard(
     state: HomeUiState,
     onCategory: (ReadingCategory) -> Unit,
     onTitle: (String) -> Unit,
     onRecentTitle: (String) -> Unit
 ) {
-    SectionCard {
-        SectionTitle(
-            title = "오늘 읽을 것",
-            subtitle = "유형을 고르고 책 제목을 적어 주세요",
-            emoji = "✏️"
+    Column(Modifier.fillMaxWidth()) {
+        Text(
+            text = "무엇을 읽었나요?",
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.Bold,
+            color = TextMain,
+            modifier = Modifier.padding(horizontal = 4.dp)
         )
         Spacer(Modifier.height(10.dp))
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -535,39 +512,38 @@ private fun QuickStartCard(
                 )
             }
         }
-        Spacer(Modifier.height(12.dp))
+        Spacer(Modifier.height(10.dp))
         OutlinedTextField(
             value = state.title,
             onValueChange = onTitle,
             modifier = Modifier.fillMaxWidth(),
             singleLine = true,
-            label = { Text("책 제목") },
-            placeholder = { Text("예: The Very Hungry Caterpillar") },
-            shape = RoundedCornerShape(16.dp)
+            placeholder = { Text("책 제목을 적어 주세요", color = TextSub) },
+            shape = RoundedCornerShape(Dimens.fieldCorner),
+            colors = OutlinedTextFieldDefaults.colors(
+                focusedContainerColor = CardWhite,
+                unfocusedContainerColor = CardWhite,
+                focusedBorderColor = Blue,
+                unfocusedBorderColor = CardBorder,
+                focusedTextColor = TextMain,
+                unfocusedTextColor = TextMain,
+                cursorColor = Blue
+            )
         )
         if (state.recentTitles.isNotEmpty()) {
-            Spacer(Modifier.height(12.dp))
-            Text(
-                text = "최근 읽은 책",
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            Spacer(Modifier.height(6.dp))
+            Spacer(Modifier.height(10.dp))
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                state.recentTitles.forEach { title ->
+                state.recentTitles.take(2).forEach { title ->
                     Surface(
                         onClick = { onRecentTitle(title) },
                         shape = RoundedCornerShape(50),
-                        color = MaterialTheme.colorScheme.surface,
-                        border = BorderStroke(
-                            1.dp,
-                            MaterialTheme.colorScheme.outline.copy(alpha = 0.6f)
-                        )
+                        color = BlueSoft
                     ) {
                         Text(
-                            text = title,
+                            text = "최근: $title",
                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
                             style = MaterialTheme.typography.labelMedium,
+                            color = Blue,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -588,201 +564,128 @@ private fun PhotoCard(
     onGallery: () -> Unit,
     onRemove: (String) -> Unit
 ) {
+    var showAddMenu by remember { mutableStateOf(false) }
+
     SectionCard {
-        SectionTitle(
-            title = "페이지 사진",
-            subtitle = "선택 사항 · 최대 ${HomeViewModel.MAX_PHOTOS}장",
-            emoji = "📷"
-        )
-        Spacer(Modifier.height(12.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            state.photoNames.forEach { name ->
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                modifier = Modifier
+                    .size(46.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(BlueSoft),
+                contentAlignment = Alignment.Center
+            ) {
+                Text("📷", fontSize = 20.sp)
+            }
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(
+                    text = "읽은 페이지 사진 (${state.photoNames.size}/${HomeViewModel.MAX_PHOTOS})",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = TextMain
+                )
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = "시스템 카메라 · 갤러리 (선택)",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = TextSub
+                )
+            }
+            if (state.photoNames.size < HomeViewModel.MAX_PHOTOS) {
                 Box {
-                    PhotoThumb(
-                        file = photoFile(name),
-                        modifier = Modifier.size(84.dp)
-                    )
                     Surface(
-                        onClick = { onRemove(name) },
-                        modifier = Modifier
-                            .align(Alignment.TopEnd)
-                            .padding(4.dp)
-                            .size(22.dp),
-                        shape = CircleShape,
-                        color = Color.Black.copy(alpha = 0.55f)
+                        onClick = { showAddMenu = true },
+                        shape = RoundedCornerShape(50),
+                        color = BlueSoft
                     ) {
-                        Icon(
-                            Icons.Rounded.Close,
-                            contentDescription = "사진 빼기",
-                            tint = Color.White,
-                            modifier = Modifier.padding(4.dp)
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                Icons.Rounded.Add,
+                                contentDescription = null,
+                                tint = Blue,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(Modifier.width(3.dp))
+                            Text(
+                                text = "추가",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = Blue
+                            )
+                        }
+                    }
+                    DropdownMenu(
+                        expanded = showAddMenu,
+                        onDismissRequest = { showAddMenu = false }
+                    ) {
+                        DropdownMenuItem(
+                            text = { Text("카메라로 촬영") },
+                            leadingIcon = { Icon(Icons.Rounded.PhotoCamera, contentDescription = null) },
+                            onClick = {
+                                showAddMenu = false
+                                onCamera()
+                            }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("앨범에서 고르기") },
+                            leadingIcon = { Icon(Icons.Rounded.PhotoLibrary, contentDescription = null) },
+                            onClick = {
+                                showAddMenu = false
+                                onGallery()
+                            }
                         )
                     }
                 }
             }
-            if (state.photoNames.size < HomeViewModel.MAX_PHOTOS) {
-                AddPhotoTile(
-                    icon = Icons.Rounded.PhotoCamera,
-                    label = "촬영",
-                    onClick = onCamera
-                )
-                AddPhotoTile(
-                    icon = Icons.Rounded.PhotoLibrary,
-                    label = "앨범",
-                    onClick = onGallery
-                )
-            }
         }
-        Spacer(Modifier.height(10.dp))
-        Text(
-            text = "촬영한 사진은 기기 내부에만 저장되며, 개인 학습 확인용으로만 사용해 주세요.",
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-    }
-}
 
-@Composable
-private fun AddPhotoTile(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    label: String,
-    onClick: () -> Unit
-) {
-    Surface(
-        onClick = onClick,
-        modifier = Modifier.size(84.dp),
-        shape = RoundedCornerShape(14.dp),
-        color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
-    ) {
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center,
-            modifier = Modifier.fillMaxSize()
-        ) {
-            Icon(icon, contentDescription = label, tint = MaterialTheme.colorScheme.onSurfaceVariant)
-            Spacer(Modifier.height(4.dp))
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
-    }
-}
-
-// ------------------------------------------------------------------ 원어민 듣기 카드
-
-@Composable
-private fun NativeListeningCard(state: HomeUiState, onOpen: () -> Unit) {
-    SectionCard(color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.4f)) {
-        SectionTitle(
-            title = "원어민 먼저 듣기",
-            subtitle = "사진 속 영어 본문을 찾아 원어민 발음으로 들려줘요",
-            emoji = "🎧"
-        )
-        Spacer(Modifier.height(12.dp))
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            FilledTonalButton(
-                onClick = onOpen,
-                enabled = state.hasPhotos,
-                shape = RoundedCornerShape(50)
-            ) {
-                Icon(Icons.Rounded.VolumeUp, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(6.dp))
-                Text(if (state.extracted != null) "문장 다시 보기" else "원어민 먼저 듣기")
-            }
-            Spacer(Modifier.width(10.dp))
-            when {
-                !state.hasPhotos -> Text(
-                    "사진을 먼저 붙여 주세요",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-
-                state.isExtracting -> Row(verticalAlignment = Alignment.CenterVertically) {
-                    androidx.compose.material3.CircularProgressIndicator(
-                        modifier = Modifier.size(16.dp),
-                        strokeWidth = 2.dp
-                    )
-                    Spacer(Modifier.width(6.dp))
-                    Text("본문 읽는 중", style = MaterialTheme.typography.labelSmall)
-                }
-
-                state.extracted != null -> Text(
-                    "문장 ${state.extracted.sentences.size}개 추출",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-        }
-        Spacer(Modifier.height(8.dp))
-        Text(
-            text = "자르기 없이 찍은 사진 그대로 OK · 문장을 탭하면 그 문장만 다시 들려줘요",
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-    }
-}
-
-// ------------------------------------------------------------------ 오늘 기록 행
-
-@Composable
-private fun TodaySessionRow(session: ReadingSessionEntity, onClick: () -> Unit) {
-    Surface(
-        onClick = onClick,
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(vertical = 4.dp),
-        shape = RoundedCornerShape(18.dp),
-        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.8f)
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(38.dp)
-                    .clip(CircleShape)
-                    .background(categoryColor(session.category).copy(alpha = 0.15f)),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(session.category.emoji, fontSize = 18.sp)
-            }
-            Spacer(Modifier.width(10.dp))
-            Column(Modifier.weight(1f)) {
-                Text(
-                    text = session.title,
-                    style = MaterialTheme.typography.titleSmall,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        text = "${session.category.label} · ${formatDuration(session.durationSec)}",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    if (session.selfRating > 0) {
-                        Spacer(Modifier.width(6.dp))
-                        StarRatingDisplay(rating = session.selfRating, starSize = 12.dp)
+        if (state.photoNames.isNotEmpty()) {
+            Spacer(Modifier.height(12.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                state.photoNames.forEach { name ->
+                    Box {
+                        PhotoThumb(
+                            file = photoFile(name),
+                            modifier = Modifier.size(76.dp)
+                        )
+                        Surface(
+                            onClick = { onRemove(name) },
+                            modifier = Modifier
+                                .align(Alignment.TopEnd)
+                                .padding(4.dp)
+                                .size(22.dp),
+                            shape = CircleShape,
+                            color = Color.Black.copy(alpha = 0.55f)
+                        ) {
+                            Icon(
+                                Icons.Rounded.Close,
+                                contentDescription = "사진 빼기",
+                                tint = Color.White,
+                                modifier = Modifier.padding(4.dp)
+                            )
+                        }
                     }
                 }
             }
-            if (session.parentChecked) {
-                Text(session.stickerType.emoji.ifBlank { "✅" }, fontSize = 18.sp)
-            } else {
-                Pill(text = "확인 대기", color = Amber.copy(alpha = 0.18f), textColor = Amber)
-            }
         }
+
+        Spacer(Modifier.height(10.dp))
+        Text(
+            text = "촬영한 사진은 기기 안에만 저장되고 서버로 전송되지 않아요.",
+            style = MaterialTheme.typography.labelSmall,
+            color = TextSub
+        )
     }
 }
 
-// ------------------------------------------------------------------ 녹음 도크
+// ------------------------------------------------------------------ 녹음 카드
 
 @Composable
-private fun RecordDock(
+private fun RecordingCard(
     recorderState: AudioRecorderManager.State,
     elapsedSec: Int,
     wave: List<Float>,
@@ -798,139 +701,363 @@ private fun RecordDock(
     onSave: () -> Unit,
     onPreviewToggle: () -> Unit
 ) {
-    Surface(
-        color = MaterialTheme.colorScheme.surface,
-        shadowElevation = 14.dp
-    ) {
-        Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)) {
+    val recording = recorderState != AudioRecorderManager.State.IDLE
+    val paused = recorderState == AudioRecorderManager.State.PAUSED
+    val timerSec = recorded?.durationSec ?: elapsedSec
+
+    SectionCard(contentPadding = PaddingValues(horizontal = 18.dp, vertical = 18.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                text = "녹음",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+                color = TextMain,
+                modifier = Modifier.weight(1f)
+            )
             when {
-                recorded != null -> Column {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        com.syntaxerror.readingstamp.ui.components.PlayPauseButton(
-                            isPlaying = previewPlaying,
-                            onClick = onPreviewToggle,
-                            size = 44.dp
-                        )
-                        Spacer(Modifier.width(10.dp))
-                        Column(Modifier.weight(1f)) {
-                            Text(
-                                text = "미리듣기",
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                            Text(
-                                text = formatDuration(recorded.durationSec),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                        OutlinedButton(onClick = onRetake, shape = RoundedCornerShape(50)) {
-                            Text("다시")
-                        }
-                        Spacer(Modifier.width(8.dp))
-                        Button(onClick = onSave, shape = RoundedCornerShape(50)) {
-                            Text("저장하기")
-                        }
-                    }
-                    AudioScrubber(
-                        player = previewPlayer,
-                        file = recorded.file,
-                        modifier = Modifier.fillMaxWidth()
-                    )
+                recording -> TextButton(onClick = onCancel) {
+                    Text("취소", color = TextSub)
                 }
 
-                recorderState == AudioRecorderManager.State.IDLE -> Row(
-                    verticalAlignment = Alignment.CenterVertically
+                recorded != null -> Text(
+                    text = "미리듣기",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = Blue,
+                    fontWeight = FontWeight.SemiBold
+                )
+
+                else -> Text(
+                    text = "최대 10분",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = TextSub
+                )
+            }
+        }
+
+        Spacer(Modifier.height(6.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.Bottom
+        ) {
+            Text(
+                text = formatTimer(timerSec),
+                fontSize = 46.sp,
+                fontWeight = FontWeight.Bold,
+                fontFamily = FontFamily.SansSerif,
+                letterSpacing = 1.sp,
+                color = TextMain
+            )
+            if (recording) {
+                Spacer(Modifier.width(8.dp))
+                Surface(
+                    shape = RoundedCornerShape(50),
+                    color = if (paused) CoralSoft else Coral.copy(alpha = 0.12f)
                 ) {
-                    Surface(
-                        onClick = onStart,
-                        modifier = Modifier.size(64.dp),
-                        shape = CircleShape,
-                        color = Coral
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
+                    Text(
+                        text = if (paused) "일시정지" else "녹음 중",
+                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = if (paused) TextSub else Coral
+                    )
+                }
+            }
+        }
+
+        Spacer(Modifier.height(10.dp))
+        Waveform(
+            amplitudes = wave,
+            modifier = Modifier.fillMaxWidth(),
+            height = 44.dp,
+            barColor = if (recording) Blue else Blue.copy(alpha = 0.55f)
+        )
+
+        Spacer(Modifier.height(16.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+                when {
+                    recorded != null -> SmallPill(
+                        text = "다시",
+                        onClick = onRetake,
+                        enabled = true,
+                        filled = false
+                    )
+
+                    recording -> SmallPill(
+                        text = if (paused) "이어녹음" else "일시정지",
+                        onClick = if (paused) onResume else onPause,
+                        enabled = true,
+                        filled = true
+                    )
+
+                    else -> SmallPill(
+                        text = "일시정지",
+                        onClick = {},
+                        enabled = false,
+                        filled = true
+                    )
+                }
+            }
+
+            if (recorded != null) {
+                Surface(
+                    onClick = onPreviewToggle,
+                    modifier = Modifier.size(74.dp),
+                    shape = CircleShape,
+                    color = Blue
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = if (previewPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                            contentDescription = if (previewPlaying) "미리듣기 일시정지" else "미리듣기 재생",
+                            tint = Color.White,
+                            modifier = Modifier.size(34.dp)
+                        )
+                    }
+                }
+            } else {
+                Surface(
+                    onClick = if (recording) onStop else onStart,
+                    modifier = Modifier.size(74.dp),
+                    shape = CircleShape,
+                    color = Coral
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        if (recording) {
+                            Box(
+                                Modifier
+                                    .size(24.dp)
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .background(Color.White)
+                            )
+                        } else {
                             Icon(
                                 Icons.Rounded.Mic,
                                 contentDescription = "녹음 시작",
                                 tint = Color.White,
-                                modifier = Modifier.size(30.dp)
+                                modifier = Modifier.size(32.dp)
                             )
                         }
-                    }
-                    Spacer(Modifier.width(14.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text(
-                            text = "녹음 시작",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Text(
-                            text = "제목을 적고 버튼을 누르면 바로 녹음돼요",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
                     }
                 }
+            }
 
-                else -> Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+                Surface(
+                    onClick = onSave,
+                    enabled = recorded != null,
+                    shape = RoundedCornerShape(50),
+                    color = if (recorded != null) CardWhite else CardWhite,
+                    border = BorderStroke(
+                        Dimens.cardBorder,
+                        if (recorded != null) Success else CardBorder
+                    )
+                ) {
+                    Text(
+                        text = "저장하기",
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.SemiBold,
+                        color = if (recorded != null) Success else TextSub.copy(alpha = 0.5f)
+                    )
+                }
+            }
+        }
+
+        if (recorded != null) {
+            Spacer(Modifier.height(10.dp))
+            AudioScrubber(player = previewPlayer, file = recorded.file)
+        }
+
+        Spacer(Modifier.height(10.dp))
+        Text(
+            text = when {
+                recording -> "녹음 중 화면이 꺼지지 않아요"
+                recorded != null -> "저장하면 오늘 기록에 도장이 찍혀요"
+                else -> "빨간 버튼을 누르면 바로 녹음이 시작돼요"
+            },
+            style = MaterialTheme.typography.labelSmall,
+            color = TextSub,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.fillMaxWidth()
+        )
+    }
+}
+
+@Composable
+private fun SmallPill(
+    text: String,
+    onClick: () -> Unit,
+    enabled: Boolean,
+    filled: Boolean
+) {
+    Surface(
+        onClick = onClick,
+        enabled = enabled,
+        shape = RoundedCornerShape(50),
+        color = if (filled) BlueSoft else CardWhite,
+        border = if (filled) null else BorderStroke(1.dp, CardBorder)
+    ) {
+        Text(
+            text = text,
+            modifier = Modifier
+                .heightIn(min = 40.dp)
+                .padding(horizontal = 18.dp, vertical = 10.dp),
+            style = MaterialTheme.typography.labelLarge,
+            color = when {
+                !enabled -> TextSub.copy(alpha = 0.45f)
+                filled -> Blue
+                else -> TextMain
+            },
+            fontWeight = FontWeight.SemiBold
+        )
+    }
+}
+
+// ------------------------------------------------------------------ 원어민 듣기 카드
+
+@Composable
+private fun NativeListeningCard(state: HomeUiState, onOpen: () -> Unit) {
+    SectionCard {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(42.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(BlueSoft),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    Icons.Rounded.VolumeUp,
+                    contentDescription = null,
+                    tint = Blue,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(
+                    text = "원어민 먼저 듣기",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = TextMain
+                )
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = when {
+                        !state.hasPhotos -> "사진을 붙이면 영어 본문을 원어민 발음으로 들려줘요"
+                        state.isExtracting -> "사진에서 영어 본문을 읽는 중이에요"
+                        state.extracted != null -> "문장 ${state.extracted.sentences.size}개를 찾았어요 · 탭해서 듣기"
+                        else -> "사진 속 영어 본문을 찾아 원어민 발음으로 들려줘요"
+                    },
+                    style = MaterialTheme.typography.labelSmall,
+                    color = TextSub,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            if (state.hasPhotos) {
+                Surface(
+                    onClick = onOpen,
+                    shape = RoundedCornerShape(50),
+                    color = BlueSoft
+                ) {
+                    Text(
+                        text = if (state.extracted != null) "다시 듣기" else "듣기",
+                        modifier = Modifier.padding(horizontal = 13.dp, vertical = 8.dp),
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = Blue
+                    )
+                }
+            } else {
+                Text(
+                    text = "사진 필요",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = TextSub.copy(alpha = 0.7f)
+                )
+            }
+        }
+    }
+}
+
+// ------------------------------------------------------------------ 오늘 기록
+
+@Composable
+private fun TodayCard(
+    sessions: List<ReadingSessionEntity>,
+    onOpenDetail: (Long) -> Unit
+) {
+    SectionCard {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                text = "오늘 기록",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+                color = TextMain,
+                modifier = Modifier.weight(1f)
+            )
+            Pill(text = "${sessions.size}건", color = BlueSoft, textColor = Blue)
+        }
+        Spacer(Modifier.height(8.dp))
+        sessions.forEach { session ->
+            Surface(
+                onClick = { onOpenDetail(session.id) },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 3.dp),
+                shape = RoundedCornerShape(12.dp),
+                color = CardWhite
+            ) {
+                Row(
+                    modifier = Modifier.padding(vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
                     Column(Modifier.weight(1f)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            com.syntaxerror.readingstamp.ui.components.RecordingBadge(
-                                recording = recorderState == AudioRecorderManager.State.RECORDING,
-                                paused = recorderState == AudioRecorderManager.State.PAUSED
-                            )
+                            CategoryTag(session.category)
                             Spacer(Modifier.width(8.dp))
                             Text(
-                                text = formatDuration(elapsedSec),
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold
+                                text = session.title,
+                                style = MaterialTheme.typography.titleSmall,
+                                color = TextMain,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false)
                             )
                         }
-                        Spacer(Modifier.height(4.dp))
-                        Waveform(
-                            amplitudes = wave,
-                            modifier = Modifier.fillMaxWidth(),
-                            height = 28.dp
-                        )
-                    }
-                    IconButton(onClick = onCancel) {
-                        Icon(Icons.Rounded.Close, contentDescription = "녹음 취소")
-                    }
-                    Surface(
-                        onClick = {
-                            if (recorderState == AudioRecorderManager.State.RECORDING) onPause() else onResume()
-                        },
-                        modifier = Modifier.size(44.dp),
-                        shape = CircleShape,
-                        color = MaterialTheme.colorScheme.secondaryContainer
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                imageVector = if (recorderState == AudioRecorderManager.State.RECORDING) {
-                                    Icons.Rounded.Pause
-                                } else {
-                                    Icons.Rounded.PlayArrow
-                                },
-                                contentDescription = if (recorderState == AudioRecorderManager.State.RECORDING) "일시정지" else "이어녹음"
+                        Spacer(Modifier.height(3.dp))
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                text = formatDuration(session.durationSec),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = TextSub
+                            )
+                            if (session.selfRating > 0) {
+                                Spacer(Modifier.width(8.dp))
+                                StarRatingDisplay(rating = session.selfRating, starSize = 12.dp)
+                            }
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                text = if (session.parentChecked) "칭찬 완료" else "부모 확인 대기중",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (session.parentChecked) Success else TextSub
                             )
                         }
                     }
-                    Spacer(Modifier.width(8.dp))
-                    Surface(
-                        onClick = onStop,
-                        modifier = Modifier.size(56.dp),
-                        shape = CircleShape,
-                        color = Coral
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                Icons.Rounded.Stop,
-                                contentDescription = "녹음 완료",
-                                tint = Color.White,
-                                modifier = Modifier.size(26.dp)
-                            )
-                        }
-                    }
+                    Icon(
+                        Icons.Rounded.ChevronRight,
+                        contentDescription = null,
+                        tint = TextSub.copy(alpha = 0.6f),
+                        modifier = Modifier.size(18.dp)
+                    )
                 }
             }
         }

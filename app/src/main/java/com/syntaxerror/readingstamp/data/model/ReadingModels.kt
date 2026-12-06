@@ -42,6 +42,7 @@ data class ReadingStats(
     val todayDone: Boolean = false,
     val todayCount: Int = 0,
     val monthDays: Int = 0,
+    val monthCount: Int = 0,
     val streakDays: Int = 0,
     val totalSessions: Int = 0,
     val pendingCount: Int = 0

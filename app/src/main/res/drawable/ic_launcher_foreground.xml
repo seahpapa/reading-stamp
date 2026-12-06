@@ -9,11 +9,11 @@
         android:pathData="M27,33 C38,27.5 46.5,29.5 54,35.5 C61.5,29.5 70,27.5 81,33 L81,76 C70,70.5 61.5,72.5 54,78.5 C46.5,72.5 38,70.5 27,76 Z" />
     <path
         android:pathData="M54,36 L54,78"
-        android:strokeColor="#FF6B6B"
+        android:strokeColor="#2F6FED"
         android:strokeWidth="2.5"
         android:strokeAlpha="0.35" />
     <path
-        android:fillColor="#2EC4B6"
+        android:fillColor="#16964B"
         android:pathData="M74,70 m-11,0 a11,11 0 1,0 22,0 a11,11 0 1,0 -22,0" />
     <path
         android:pathData="M68.5,70 L72.5,74 L79.5,66"

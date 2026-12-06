@@ -1,65 +1,45 @@
 package com.syntaxerror.readingstamp.ui.theme
 
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.graphics.Color
 
+/**
+ * v1.1은 목업과 같은 밝은 화면 하나로 고정한다.
+ * (시스템 다크 모드여도 흰 배경·파랑 톤을 유지한다.)
+ */
 private val LightColors = lightColorScheme(
-    primary = Coral,
-    onPrimary = androidx.compose.ui.graphics.Color.White,
-    primaryContainer = CoralSoft,
-    onPrimaryContainer = CoralDeep,
-    secondary = Teal,
-    onSecondary = androidx.compose.ui.graphics.Color.White,
-    secondaryContainer = TealSoft,
-    onSecondaryContainer = androidx.compose.ui.graphics.Color(0xFF0B5A52),
+    primary = Blue,
+    onPrimary = Color.White,
+    primaryContainer = BlueSoft,
+    onPrimaryContainer = BlueDeep,
+    secondary = Success,
+    onSecondary = Color.White,
+    secondaryContainer = SuccessSoft,
+    onSecondaryContainer = Success,
     tertiary = Amber,
-    onTertiary = androidx.compose.ui.graphics.Color.White,
+    onTertiary = Color.White,
     tertiaryContainer = AmberSoft,
-    onTertiaryContainer = androidx.compose.ui.graphics.Color(0xFF7A4A00),
-    background = Paper,
-    onBackground = Ink,
-    surface = Paper,
-    onSurface = Ink,
-    surfaceVariant = PaperWarm,
-    onSurfaceVariant = InkSoft,
-    outline = Line,
-    outlineVariant = Line,
-    error = androidx.compose.ui.graphics.Color(0xFFCC3B3B)
-)
-
-private val DarkColors = darkColorScheme(
-    primary = androidx.compose.ui.graphics.Color(0xFFFF8E8E),
-    onPrimary = androidx.compose.ui.graphics.Color(0xFF5A1010),
-    primaryContainer = androidx.compose.ui.graphics.Color(0xFF5C2A28),
-    onPrimaryContainer = androidx.compose.ui.graphics.Color(0xFFFFD9D7),
-    secondary = androidx.compose.ui.graphics.Color(0xFF7CD9CE),
-    onSecondary = androidx.compose.ui.graphics.Color(0xFF00332E),
-    secondaryContainer = androidx.compose.ui.graphics.Color(0xFF12443E),
-    onSecondaryContainer = androidx.compose.ui.graphics.Color(0xFFC7F3EE),
-    tertiary = androidx.compose.ui.graphics.Color(0xFFFFC978),
-    onTertiary = androidx.compose.ui.graphics.Color(0xFF4A2A00),
-    tertiaryContainer = androidx.compose.ui.graphics.Color(0xFF523512),
-    onTertiaryContainer = androidx.compose.ui.graphics.Color(0xFFFFE0B5),
-    background = NightSurface,
-    onBackground = NightInk,
-    surface = NightSurface,
-    onSurface = NightInk,
-    surfaceVariant = NightCard,
-    onSurfaceVariant = NightInkSoft,
-    outline = androidx.compose.ui.graphics.Color(0xFF4A423A),
-    outlineVariant = androidx.compose.ui.graphics.Color(0xFF3A332C)
+    onTertiaryContainer = Color(0xFF7A4A00),
+    background = Canvas,
+    onBackground = TextMain,
+    surface = CardWhite,
+    onSurface = TextMain,
+    surfaceVariant = BlueSoft,
+    onSurfaceVariant = TextSub,
+    outline = CardBorder,
+    outlineVariant = CardBorder,
+    error = ErrorRed
 )
 
 @Composable
 fun ReadingStampTheme(
-    darkTheme: Boolean = isSystemInDarkTheme(),
+    darkTheme: Boolean = false,
     content: @Composable () -> Unit
 ) {
     MaterialTheme(
-        colorScheme = if (darkTheme) DarkColors else LightColors,
+        colorScheme = LightColors,
         typography = ReadingStampTypography,
         content = content
     )

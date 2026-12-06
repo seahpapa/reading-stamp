@@ -1,17 +1,25 @@
+@file:OptIn(ExperimentalLayoutApi::class)
+
 package com.syntaxerror.readingstamp.ui.screens.calendar
 
+import com.syntaxerror.readingstamp.ui.theme.SundayRed
+import com.syntaxerror.readingstamp.ui.theme.Dimens
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -23,9 +31,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ChevronLeft
 import androidx.compose.material.icons.rounded.ChevronRight
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
-import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -37,13 +46,19 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -55,22 +70,28 @@ import com.syntaxerror.readingstamp.data.model.formatDuration
 import com.syntaxerror.readingstamp.data.model.formatFriendlyDate
 import com.syntaxerror.readingstamp.data.model.toDbDate
 import com.syntaxerror.readingstamp.data.model.toLocalDateOrNull
+import com.syntaxerror.readingstamp.ui.components.CategoryTag
 import com.syntaxerror.readingstamp.ui.components.EmptyState
-import com.syntaxerror.readingstamp.ui.components.PhotoThumb
-import com.syntaxerror.readingstamp.ui.components.Pill
-import com.syntaxerror.readingstamp.ui.components.PlayPauseButton
 import com.syntaxerror.readingstamp.ui.components.SectionCard
-import com.syntaxerror.readingstamp.ui.components.SectionTitle
-import com.syntaxerror.readingstamp.ui.components.StarRatingDisplay
-import com.syntaxerror.readingstamp.ui.components.categoryColor
-import com.syntaxerror.readingstamp.ui.theme.Amber
-import com.syntaxerror.readingstamp.ui.theme.Coral
-import com.syntaxerror.readingstamp.ui.theme.Teal
+import com.syntaxerror.readingstamp.ui.components.WaitingPill
+import com.syntaxerror.readingstamp.ui.theme.Blue
+import com.syntaxerror.readingstamp.ui.theme.BlueSoft
+import com.syntaxerror.readingstamp.ui.theme.CardBorder
+import com.syntaxerror.readingstamp.ui.theme.CardWhite
+import com.syntaxerror.readingstamp.ui.theme.CompareBg
+import com.syntaxerror.readingstamp.ui.theme.CompareBorder
+import com.syntaxerror.readingstamp.ui.theme.CompareInk
+import com.syntaxerror.readingstamp.ui.theme.Success
+import com.syntaxerror.readingstamp.ui.theme.SuccessBorder
+import com.syntaxerror.readingstamp.ui.theme.SuccessSoft
+import com.syntaxerror.readingstamp.ui.theme.TextMain
+import com.syntaxerror.readingstamp.ui.theme.TextSub
 import kotlinx.coroutines.launch
 import java.io.File
 import java.time.LocalDate
 import java.time.YearMonth
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun CalendarScreen(
     viewModel: CalendarViewModel,
@@ -86,6 +107,9 @@ fun CalendarScreen(
     val isPlaying by player.isPlaying.collectAsStateWithLifecycle()
     val currentPath by player.currentPath.collectAsStateWithLifecycle()
     val playbackError by player.errorMessage.collectAsStateWithLifecycle()
+
+    var showAllMonth by rememberSaveable { mutableStateOf(false) }
+    var comparisonIndex by rememberSaveable { mutableIntStateOf(0) }
 
     // 손상·누락된 녹음을 재생하려 할 때 안내한다.
     LaunchedEffect(playbackError) {
@@ -108,22 +132,78 @@ fun CalendarScreen(
         }
     }
 
+    val comparisons = state.comparisons
+    val selectedComparison = comparisons.getOrNull(
+        comparisonIndex.coerceIn(0, (comparisons.size - 1).coerceAtLeast(0))
+    )
+
+    // '전체 보기'에서는 이번 달 기록을 날짜 구분 없이 모두 보여 준다.
+    val monthRecords = remember(state.allSessions, state.month, state.filter) {
+        state.allSessions
+            .filter { session ->
+                val inMonth = session.date.toLocalDateOrNull()?.let { YearMonth.from(it) == state.month } == true
+                val matches = when (state.filter) {
+                    CalendarFilter.ALL -> true
+                    CalendarFilter.PENDING -> !session.parentChecked
+                    else -> state.filter.matchesCategory(session.category)
+                }
+                inMonth && matches
+            }
+            .sortedWith(compareByDescending<ReadingSessionEntity> { it.date }.thenByDescending { it.createdAt })
+    }
+    val visibleRecords = if (showAllMonth) monthRecords else state.selectedSessions
+
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 24.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+        contentPadding = PaddingValues(
+            start = Dimens.screenPadding,
+            end = Dimens.screenPadding,
+            top = Dimens.screenTop,
+            bottom = Dimens.screenBottom
+        ),
+        verticalArrangement = Arrangement.spacedBy(Dimens.cardGap)
     ) {
         item {
-            Column {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
                 Text(
-                    text = "리딩 캘린더",
-                    style = MaterialTheme.typography.headlineSmall
+                    text = "${state.month.year}년 ${state.month.monthValue}월",
+                    style = MaterialTheme.typography.headlineSmall,
+                    color = TextMain,
+                    maxLines = 1,
+                    modifier = Modifier.weight(1f)
                 )
-                Text(
-                    text = "${state.profileName}의 출석과 성장 기록",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+                Surface(
+                    onClick = {
+                        showAllMonth = !showAllMonth
+                        player.pause()
+                    },
+                    shape = RoundedCornerShape(50),
+                    color = if (showAllMonth) Blue else BlueSoft
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .heightIn(min = Dimens.chipHeightSm)
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "전체 보기",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = if (showAllMonth) Color.White else Blue
+                        )
+                        Spacer(Modifier.width(3.dp))
+                        Icon(
+                            imageVector = if (showAllMonth) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                            contentDescription = null,
+                            tint = if (showAllMonth) Color.White else Blue,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
+                }
             }
         }
 
@@ -132,18 +212,41 @@ fun CalendarScreen(
                 month = state.month,
                 dayCounts = state.monthDayCounts,
                 selectedDate = state.selectedDate,
+                isCurrentMonth = YearMonth.from(LocalDate.now()) == state.month,
                 onPrevious = viewModel::previousMonth,
                 onNext = viewModel::nextMonth,
                 onToday = viewModel::goToToday,
-                onSelectDate = viewModel::selectDate
+                onSelectDate = { date ->
+                    showAllMonth = false
+                    viewModel.selectDate(date)
+                }
             )
+        }
+
+        if (comparisons.isNotEmpty() && selectedComparison != null) {
+            item {
+                GrowthCompareCard(
+                    comparisons = comparisons,
+                    selected = selectedComparison,
+                    selectedIndex = comparisonIndex,
+                    currentPath = currentPath,
+                    isPlaying = isPlaying,
+                    onSelect = {
+                        player.pause()
+                        comparisonIndex = it
+                    },
+                    onPlay = playSession
+                )
+            }
         }
 
         item {
             FilterRow(
                 selected = state.filter,
                 pendingCount = state.pendingCount,
-                onSelect = viewModel::selectFilter
+                onSelect = { filter ->
+                    viewModel.selectFilter(filter)
+                }
             )
         }
 
@@ -155,31 +258,30 @@ fun CalendarScreen(
             ) {
                 Column(Modifier.weight(1f)) {
                     Text(
-                        text = if (isPending) {
-                            "확인 대기중 ${state.pendingCount}건"
-                        } else {
-                            formatFriendlyDate(state.selectedDate)
+                        text = when {
+                            isPending -> "확인 대기중 ${state.pendingCount}건"
+                            showAllMonth -> "${state.month.monthValue}월 리딩 기록 ${visibleRecords.size}개"
+                            else -> "${formatFriendlyDate(state.selectedDate)} 리딩 기록"
                         },
                         style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold
+                        fontWeight = FontWeight.Bold,
+                        color = TextMain
                     )
-                    Text(
-                        text = if (isPending) {
-                            "아직 부모 확인 도장을 찍지 않은 기록이에요"
-                        } else {
-                            "기록 ${state.selectedSessions.size}개"
-                        },
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                    if (!isPending && !showAllMonth) {
+                        Text(
+                            text = "기록 ${visibleRecords.size}개",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = TextSub
+                        )
+                    }
                 }
                 if (isPending && state.pendingCount > 0) {
-                    Pill(text = "도장 대기", color = Amber.copy(alpha = 0.18f), textColor = Amber)
+                    WaitingPill()
                 }
             }
         }
 
-        if (state.selectedSessions.isEmpty()) {
+        if (visibleRecords.isEmpty()) {
             item {
                 EmptyState(
                     emoji = if (state.filter == CalendarFilter.PENDING) "✅" else "🗓️",
@@ -196,37 +298,14 @@ fun CalendarScreen(
                 )
             }
         } else {
-            items(state.selectedSessions, key = { it.id }) { session ->
-                SessionCard(
-                    session = session,
-                    photoFile = { name -> app.files.resolvePhoto(name) },
-                    onClick = { onOpenDetail(session.id) }
-                )
-            }
-        }
-
-        if (state.comparisons.isNotEmpty()) {
             item {
-                SectionCard {
-                    SectionTitle(
-                        title = "같은 책, 성장 비교",
-                        subtitle = "첫 녹음과 최근 녹음을 나란히 들어 보세요",
-                        emoji = "🌱"
-                    )
-                    Spacer(Modifier.height(6.dp))
-                    state.comparisons.take(8).forEachIndexed { index, comparison ->
-                        ComparisonBlock(
-                            comparison = comparison,
-                            currentPath = currentPath,
-                            isPlaying = isPlaying,
-                            onPlay = playSession
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    visibleRecords.forEach { session ->
+                        SessionCard(
+                            session = session,
+                            showDate = showAllMonth,
+                            onClick = { onOpenDetail(session.id) }
                         )
-                        if (index < state.comparisons.take(8).lastIndex) {
-                            HorizontalDivider(
-                                modifier = Modifier.padding(vertical = 4.dp),
-                                color = MaterialTheme.colorScheme.outline.copy(alpha = 0.4f)
-                            )
-                        }
                     }
                 }
             }
@@ -241,6 +320,7 @@ private fun MonthCard(
     month: YearMonth,
     dayCounts: Map<Int, Int>,
     selectedDate: String,
+    isCurrentMonth: Boolean,
     onPrevious: () -> Unit,
     onNext: () -> Unit,
     onToday: () -> Unit,
@@ -248,46 +328,54 @@ private fun MonthCard(
 ) {
     val today = LocalDate.now()
 
-    SectionCard {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = onPrevious) {
-                Icon(Icons.Rounded.ChevronLeft, contentDescription = "이전 달")
+    SectionCard(contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Spacer(Modifier.weight(1f))
+            if (!isCurrentMonth) {
+                TextButton(onClick = onToday, contentPadding = PaddingValues(horizontal = 8.dp)) {
+                    Text("이번 달", style = MaterialTheme.typography.labelMedium, color = Blue)
+                }
             }
-            Text(
-                text = "${month.year}년 ${month.monthValue}월",
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold,
-                modifier = Modifier.weight(1f),
-                textAlign = androidx.compose.ui.text.style.TextAlign.Center
-            )
-            if (YearMonth.from(today) != month) {
-                TextButton(onClick = onToday) { Text("이번 달") }
+            IconButton(onClick = onPrevious, modifier = Modifier.size(32.dp)) {
+                Icon(
+                    Icons.Rounded.ChevronLeft,
+                    contentDescription = "이전 달",
+                    tint = TextSub,
+                    modifier = Modifier.size(22.dp)
+                )
             }
-            IconButton(onClick = onNext) {
-                Icon(Icons.Rounded.ChevronRight, contentDescription = "다음 달")
-            }
-        }
-
-        Spacer(Modifier.height(6.dp))
-
-        Row(Modifier.fillMaxWidth()) {
-            listOf("일", "월", "화", "수", "목", "금", "토").forEachIndexed { index, day ->
-                Text(
-                    text = day,
-                    modifier = Modifier.weight(1f),
-                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                    style = MaterialTheme.typography.labelSmall,
-                    fontWeight = FontWeight.SemiBold,
-                    color = when (index) {
-                        0 -> Coral.copy(alpha = 0.8f)
-                        6 -> Teal.copy(alpha = 0.9f)
-                        else -> MaterialTheme.colorScheme.onSurfaceVariant
-                    }
+            IconButton(onClick = onNext, modifier = Modifier.size(32.dp)) {
+                Icon(
+                    Icons.Rounded.ChevronRight,
+                    contentDescription = "다음 달",
+                    tint = TextSub,
+                    modifier = Modifier.size(22.dp)
                 )
             }
         }
 
         Spacer(Modifier.height(4.dp))
+        Row(Modifier.fillMaxWidth()) {
+            listOf("일", "월", "화", "수", "목", "금", "토").forEachIndexed { index, day ->
+                Text(
+                    text = day,
+                    modifier = Modifier.weight(1f),
+                    textAlign = TextAlign.Center,
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = when (index) {
+                        0 -> SundayRed
+                        6 -> Blue
+                        else -> TextSub
+                    }
+                )
+            }
+        }
+
+        Spacer(Modifier.height(8.dp))
 
         val firstOffset = month.atDay(1).dayOfWeek.value % 7
         val daysInMonth = month.lengthOfMonth()
@@ -305,70 +393,70 @@ private fun MonthCard(
                         val isSelected = dateText == selectedDate
                         val isToday = date == today
 
-                        Box(
+                        Column(
                             modifier = Modifier
                                 .weight(1f)
-                                .height(50.dp)
-                                .padding(2.dp)
-                                .clip(RoundedCornerShape(12.dp))
-                                .then(
-                                    if (isSelected) {
-                                        Modifier
-                                            .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f))
-                                            .border(
-                                                1.dp,
-                                                MaterialTheme.colorScheme.primary.copy(alpha = 0.6f),
-                                                RoundedCornerShape(12.dp)
-                                            )
-                                    } else {
-                                        Modifier
-                                    }
-                                )
-                                .clickable { onSelectDate(dateText) },
-                            contentAlignment = Alignment.Center
+                                .heightIn(min = 52.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .clickable { onSelectDate(dateText) }
+                                .padding(vertical = 4.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center
                         ) {
-                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Box(
+                                modifier = Modifier
+                                    .size(width = 32.dp, height = 30.dp)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .then(
+                                        when {
+                                            isToday -> Modifier
+                                                .background(CardWhite)
+                                                .border(1.5.dp, Blue, RoundedCornerShape(8.dp))
+
+                                            count > 0 -> Modifier
+                                                .background(SuccessSoft)
+                                                .border(1.dp, SuccessBorder, RoundedCornerShape(8.dp))
+
+                                            isSelected -> Modifier.background(BlueSoft)
+
+                                            else -> Modifier
+                                        }
+                                    ),
+                                contentAlignment = Alignment.Center
+                            ) {
                                 Text(
                                     text = "$day",
                                     style = MaterialTheme.typography.labelMedium,
-                                    fontWeight = if (isToday) FontWeight.Bold else FontWeight.Normal,
+                                    fontWeight = if (isToday || count > 0) FontWeight.SemiBold else FontWeight.Normal,
                                     color = when {
-                                        count > 0 -> MaterialTheme.colorScheme.onSurface
-                                        isToday -> MaterialTheme.colorScheme.primary
-                                        else -> MaterialTheme.colorScheme.onSurfaceVariant
+                                        isToday -> Blue
+                                        count > 0 -> Success
+                                        else -> TextSub
                                     }
                                 )
-                                Spacer(Modifier.height(3.dp))
-                                if (count > 0) {
-                                    Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                                        repeat(count.coerceAtMost(3)) {
-                                            Box(
-                                                Modifier
-                                                    .size(4.dp)
-                                                    .background(Coral, CircleShape)
-                                            )
-                                        }
-                                    }
-                                } else {
-                                    Box(Modifier.height(4.dp))
-                                }
+                            }
+                            if (isToday) {
+                                Spacer(Modifier.height(1.dp))
+                                Text(
+                                    text = "오늘",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontSize = 9.sp,
+                                    color = Blue
+                                )
+                            } else if (count > 0) {
+                                Spacer(Modifier.height(1.dp))
+                                Text(
+                                    text = "완료",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontSize = 9.sp,
+                                    color = Success
+                                )
                             }
                         }
                     }
                 }
                 repeat(7 - week.size) { Spacer(Modifier.weight(1f)) }
             }
-        }
-
-        Spacer(Modifier.height(6.dp))
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(4.dp).background(Coral, CircleShape))
-            Spacer(Modifier.width(6.dp))
-            Text(
-                text = "리딩한 날 · 점 하나가 기록 한 건",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
         }
     }
 }
@@ -384,33 +472,27 @@ private fun FilterRow(
     LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         items(CalendarFilter.entries.toList()) { filter ->
             val label = if (filter == CalendarFilter.PENDING) {
-                "확인 대기중 ${pendingCount}"
+                "확인 대기중 $pendingCount"
             } else {
                 filter.label
             }
-            FilterChip(
-                selected = selected == filter,
+            val isSelected = selected == filter
+            Surface(
                 onClick = { onSelect(filter) },
                 shape = RoundedCornerShape(50),
-                label = {
-                    Text(
-                        text = label,
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = if (filter == CalendarFilter.PENDING && pendingCount > 0) {
-                            FontWeight.Bold
-                        } else {
-                            FontWeight.Normal
-                        }
-                    )
-                },
-                colors = FilterChipDefaults.filterChipColors(
-                    selectedContainerColor = if (filter == CalendarFilter.PENDING) {
-                        Amber.copy(alpha = 0.25f)
-                    } else {
-                        MaterialTheme.colorScheme.primary.copy(alpha = 0.15f)
-                    }
+                color = if (isSelected) Blue else CardWhite,
+                border = if (isSelected) null else BorderStroke(1.dp, CardBorder)
+            ) {
+                Text(
+                    text = label,
+                    modifier = Modifier
+                        .heightIn(min = Dimens.chipHeightSm)
+                        .padding(horizontal = 13.dp, vertical = 8.dp),
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
+                    color = if (isSelected) Color.White else TextMain
                 )
-            )
+            }
         }
     }
 }
@@ -420,147 +502,178 @@ private fun FilterRow(
 @Composable
 private fun SessionCard(
     session: ReadingSessionEntity,
-    photoFile: (String) -> File?,
+    showDate: Boolean,
     onClick: () -> Unit
 ) {
-    val firstPhoto = session.photoPaths.firstOrNull()
     Surface(
         onClick = onClick,
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(20.dp),
-        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
+        shape = RoundedCornerShape(16.dp),
+        color = CardWhite,
+        border = BorderStroke(1.dp, CardBorder)
     ) {
-        Row(
-            modifier = Modifier.padding(12.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            if (firstPhoto != null) {
-                PhotoThumb(file = photoFile(firstPhoto), modifier = Modifier.size(56.dp))
-            } else {
-                Box(
-                    modifier = Modifier
-                        .size(56.dp)
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(categoryColor(session.category).copy(alpha = 0.15f)),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(session.category.emoji, fontSize = 22.sp)
-                }
-            }
-            Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f)) {
+        Column(Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                CategoryTag(session.category)
+                Spacer(Modifier.width(8.dp))
                 Text(
                     text = session.title,
                     style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = if (session.parentChecked) Success else TextMain,
                     maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
                 )
-                Spacer(Modifier.height(2.dp))
-                Text(
-                    text = "${session.category.label} · ${formatDuration(session.durationSec)}",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                if (session.selfRating > 0) {
-                    Spacer(Modifier.height(2.dp))
-                    StarRatingDisplay(rating = session.selfRating, starSize = 12.dp)
-                }
             }
-            Spacer(Modifier.width(8.dp))
-            if (session.parentChecked) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(session.stickerType.emoji.ifBlank { "✅" }, fontSize = 20.sp)
-                    Text(
-                        text = "확인 완료",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = Teal
-                    )
-                }
-            } else {
-                Pill(text = "확인 대기", color = Amber.copy(alpha = 0.18f), textColor = Amber)
-            }
+            Spacer(Modifier.height(5.dp))
+            Text(
+                text = buildString {
+                    if (showDate) append("${formatShortDate(session.date)} · ")
+                    append(formatDuration(session.durationSec))
+                    val photos = session.photoPaths.size
+                    if (photos > 0) append(" · 사진 ${photos}장")
+                    append(" · ")
+                    append(if (session.parentChecked) "칭찬 완료" else "부모 확인 대기중")
+                },
+                style = MaterialTheme.typography.labelSmall,
+                color = if (session.parentChecked) Success else TextSub
+            )
         }
     }
 }
 
-// ------------------------------------------------------------------ 성장 비교
+// ------------------------------------------------------------------ 발음 성장 비교
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun ComparisonBlock(
-    comparison: TitleComparison,
+private fun GrowthCompareCard(
+    comparisons: List<TitleComparison>,
+    selected: TitleComparison,
+    selectedIndex: Int,
     currentPath: String?,
     isPlaying: Boolean,
+    onSelect: (Int) -> Unit,
     onPlay: (ReadingSessionEntity) -> Unit
 ) {
-    Column(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                text = comparison.title,
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.SemiBold,
-                modifier = Modifier.weight(1f),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            Pill(
-                text = "${comparison.gapDays}일 사이",
-                color = Teal.copy(alpha = 0.16f),
-                textColor = Teal
-            )
-        }
-        Spacer(Modifier.height(6.dp))
-        CompareRow(
-            label = "첫 녹음",
-            session = comparison.first,
-            currentPath = currentPath,
-            isPlaying = isPlaying,
-            onPlay = onPlay
+    SectionCard(
+        color = CompareBg,
+        borderColor = CompareBorder,
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 16.dp)
+    ) {
+        Text(
+            text = "발음 성장 비교 (무료)",
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.Bold,
+            color = CompareInk
         )
         Spacer(Modifier.height(4.dp))
-        CompareRow(
-            label = "최근 녹음",
-            session = comparison.latest,
-            currentPath = currentPath,
-            isPlaying = isPlaying,
-            onPlay = onPlay
+        Text(
+            text = "${selected.title} 기준 ${gapLabel(selected.gapDays)} vs 오늘",
+            style = MaterialTheme.typography.bodySmall,
+            color = TextMain,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis
         )
+        Spacer(Modifier.height(12.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            CompareButton(
+                label = "${formatShortDate(selected.first.date)} 첫 녹음 (${formatDuration(selected.first.durationSec)})",
+                session = selected.first,
+                currentPath = currentPath,
+                isPlaying = isPlaying,
+                filled = false,
+                modifier = Modifier.weight(1f),
+                onPlay = onPlay
+            )
+            CompareButton(
+                label = "${formatShortDate(selected.latest.date)} 최근 (${formatDuration(selected.latest.durationSec)})",
+                session = selected.latest,
+                currentPath = currentPath,
+                isPlaying = isPlaying,
+                filled = true,
+                modifier = Modifier.weight(1f),
+                onPlay = onPlay
+            )
+        }
+        if (comparisons.size > 1) {
+            Spacer(Modifier.height(10.dp))
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                comparisons.take(6).forEachIndexed { index, comparison ->
+                    val isSelected = index == selectedIndex
+                    Surface(
+                        onClick = { onSelect(index) },
+                        shape = RoundedCornerShape(50),
+                        color = if (isSelected) CompareBorder.copy(alpha = 0.45f) else CardWhite.copy(alpha = 0.75f),
+                        border = BorderStroke(1.dp, CompareBorder.copy(alpha = 0.7f))
+                    ) {
+                        Text(
+                            text = comparison.title,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = CompareInk,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
+        }
     }
 }
 
 @Composable
-private fun CompareRow(
+private fun CompareButton(
     label: String,
     session: ReadingSessionEntity,
     currentPath: String?,
     isPlaying: Boolean,
+    filled: Boolean,
+    modifier: Modifier = Modifier,
     onPlay: (ReadingSessionEntity) -> Unit
 ) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f)) {
+    val playingThis = isPlaying && currentPath != null &&
+        session.audioPath != null && currentPath.endsWith("/${session.audioPath}")
+    Surface(
+        onClick = { onPlay(session) },
+        modifier = modifier,
+        shape = RoundedCornerShape(10.dp),
+        color = if (filled) Blue else CardWhite,
+        border = if (filled) null else BorderStroke(1.dp, CardBorder)
+    ) {
+        Row(
+            modifier = Modifier
+                .heightIn(min = 44.dp)
+                .padding(horizontal = 10.dp, vertical = 9.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(
+                imageVector = if (playingThis) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                contentDescription = if (playingThis) "일시정지" else "재생",
+                tint = if (filled) Color.White else TextMain,
+                modifier = Modifier.size(16.dp)
+            )
+            Spacer(Modifier.width(4.dp))
             Text(
                 text = label,
                 style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            Text(
-                text = "${formatShortDate(session.date)} · ${formatDuration(session.durationSec)}",
-                style = MaterialTheme.typography.bodyMedium
+                fontWeight = FontWeight.Medium,
+                color = if (filled) Color.White else TextMain,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
         }
-        // currentPath는 절대 경로이므로 파일 이름으로 비교한다.
-        val fileName = session.audioPath
-        val isThisPlaying = isPlaying && currentPath != null && fileName != null && currentPath.endsWith("/$fileName")
-        PlayPauseButton(
-            isPlaying = isThisPlaying,
-            onClick = { onPlay(session) },
-            size = 34.dp,
-            containerColor = if (isThisPlaying) Coral else MaterialTheme.colorScheme.secondaryContainer,
-            contentColor = if (isThisPlaying) Color.White else MaterialTheme.colorScheme.onSecondaryContainer
-        )
     }
+}
+
+private fun gapLabel(days: Long): String = when {
+    days <= 0L -> "같은 날"
+    days < 28L -> "${days}일 전"
+    days in 28L..31L -> "1달 전"
+    else -> "${days / 30L}개월 전"
 }
 
 private fun formatShortDate(date: String): String {
     val parsed = date.toLocalDateOrNull() ?: return date
-    return "%02d.%02d".format(parsed.monthValue, parsed.dayOfMonth)
+    return "%02d/%02d".format(parsed.monthValue, parsed.dayOfMonth)
 }
