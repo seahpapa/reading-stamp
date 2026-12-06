@@ -16,3 +16,4 @@ app/release
 # Local SDK metadata
 .android/
 *.hprof
+hs_err_pid*.log
