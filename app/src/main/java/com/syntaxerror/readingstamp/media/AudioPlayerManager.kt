@@ -74,8 +74,9 @@ class AudioPlayerManager(private val context: Context) {
         }
         val exo = ensurePlayer()
         val path = file.absolutePath
+        // 재생을 다시 시도할 때는 이전 오류 안내를 지운다(또 실패하면 리스너가 다시 채운다).
+        _errorMessage.value = null
         if (_currentPath.value != path || restart) {
-            _errorMessage.value = null
             exo.setMediaItem(MediaItem.fromUri(Uri.fromFile(file)))
             exo.prepare()
             _positionMs.value = 0L
