@@ -219,7 +219,11 @@ fun StarRatingSelector(
     starSize: Dp = 40.dp,
     modifier: Modifier = Modifier
 ) {
-    Row(modifier = modifier, horizontalAlignment = Alignment.CenterHorizontally) {
+    Row(
+        modifier = modifier,
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
         (1..3).forEach { index ->
             Icon(
                 imageVector = if (index <= rating) Icons.Filled.Star else Icons.Filled.StarBorder,

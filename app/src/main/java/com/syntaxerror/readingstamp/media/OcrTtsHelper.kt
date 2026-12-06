@@ -116,7 +116,7 @@ class OcrTextExtractor(private val context: Context) {
         }
     }
 
-    private fun shouldKeep(block: Text.Block): Boolean {
+    private fun shouldKeep(block: Text.TextBlock): Boolean {
         val compact = block.text.trim().replace(WHITESPACE, " ")
         if (compact.length < 12) return false
         if (HANGUL.containsMatchIn(compact)) return false
