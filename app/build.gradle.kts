@@ -29,6 +29,8 @@ android {
             isMinifyEnabled = false
         }
         release {
+            // v1.0은 초기 비공개 테스트 안정성을 위해 R8 축소를 끈다.
+            // (규칙은 proguard-rules.pro에 준비되어 있어 켜면 그대로 적용된다)
             isMinifyEnabled = false
             isShrinkResources = false
             proguardFiles(

@@ -12,8 +12,11 @@ import com.syntaxerror.readingstamp.data.model.ReadingStats
 import com.syntaxerror.readingstamp.data.model.toDbDate
 import com.syntaxerror.readingstamp.data.repository.ReadingRepository
 import com.syntaxerror.readingstamp.data.repository.SettingsRepository
+import com.syntaxerror.readingstamp.media.AudioPlayerManager
+import com.syntaxerror.readingstamp.media.AudioRecorderManager
 import com.syntaxerror.readingstamp.media.ExtractedText
 import com.syntaxerror.readingstamp.media.OcrTextExtractor
+import com.syntaxerror.readingstamp.media.TtsNarrator
 import com.syntaxerror.readingstamp.util.FileStore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -63,6 +66,11 @@ class HomeViewModel(
 
     private val _uiState = MutableStateFlow(HomeUiState())
     val uiState: StateFlow<HomeUiState> = _uiState.asStateFlow()
+
+    // 화면 회전·탭 이동에도 녹음/재생/TTS 자원이 새지 않도록 ViewModel이 소유한다.
+    val recorder: AudioRecorderManager = AudioRecorderManager(appContext)
+    val previewPlayer: AudioPlayerManager = AudioPlayerManager(appContext)
+    val tts: TtsNarrator = TtsNarrator(appContext)
 
     init {
         // 활성 프로필 결정
@@ -306,6 +314,9 @@ class HomeViewModel(
 
     override fun onCleared() {
         super.onCleared()
+        runCatching { recorder.release() }
+        runCatching { previewPlayer.release() }
+        runCatching { tts.shutdown() }
         runCatching { ocr.close() }
     }
 

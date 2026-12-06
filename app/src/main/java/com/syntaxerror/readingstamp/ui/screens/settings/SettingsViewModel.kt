@@ -10,6 +10,7 @@ import com.syntaxerror.readingstamp.data.local.ChildProfileEntity
 import com.syntaxerror.readingstamp.data.repository.AppSettings
 import com.syntaxerror.readingstamp.data.repository.ReadingRepository
 import com.syntaxerror.readingstamp.data.repository.SettingsRepository
+import com.syntaxerror.readingstamp.media.TtsNarrator
 import com.syntaxerror.readingstamp.util.ReminderScheduler
 import com.syntaxerror.readingstamp.util.ZipBackupManager
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -44,6 +45,9 @@ class SettingsViewModel(
 
     private val _uiState = MutableStateFlow(SettingsUiState())
     val uiState: StateFlow<SettingsUiState> = _uiState.asStateFlow()
+
+    /** 원어민 목소리 미리듣기용 TTS. onCleared에서 해제한다. */
+    val tts: TtsNarrator = TtsNarrator(appContext)
 
     private var profileLoaded = false
 
@@ -210,6 +214,11 @@ class SettingsViewModel(
 
     fun consumeMessage() {
         _uiState.update { it.copy(message = null) }
+    }
+
+    override fun onCleared() {
+        super.onCleared()
+        runCatching { tts.shutdown() }
     }
 
     fun sampleTimeText(): String {

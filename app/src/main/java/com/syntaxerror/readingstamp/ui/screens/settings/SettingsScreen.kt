@@ -73,9 +73,9 @@ fun SettingsScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
-    val tts = remember { TtsNarrator(context) }
+    val tts = viewModel.tts
     DisposableEffect(tts) {
-        onDispose { tts.shutdown() }
+        onDispose { tts.stop() }
     }
     LaunchedEffect(state.settings.voiceLocale) {
         tts.setVoice(state.settings.voiceLocale)

@@ -42,6 +42,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -80,7 +81,6 @@ import com.syntaxerror.readingstamp.ui.components.SpeedChips
 import com.syntaxerror.readingstamp.ui.components.StarRatingDisplay
 import com.syntaxerror.readingstamp.ui.components.StickerPicker
 import com.syntaxerror.readingstamp.ui.components.categoryColor
-import com.syntaxerror.readingstamp.ui.components.rememberAudioPlayerManager
 import com.syntaxerror.readingstamp.ui.theme.Coral
 import com.syntaxerror.readingstamp.ui.theme.Teal
 import com.syntaxerror.readingstamp.util.ShareHelper
@@ -96,7 +96,7 @@ fun DetailScreen(
     val context = LocalContext.current
     val app = context.applicationContext as ReadingStampApp
     val appSettings by app.settings.settings.collectAsStateWithLifecycle()
-    val player = rememberAudioPlayerManager()
+    val player = viewModel.player
     val isPlaying by player.isPlaying.collectAsStateWithLifecycle()
     val currentPath by player.currentPath.collectAsStateWithLifecycle()
 
@@ -104,6 +104,10 @@ fun DetailScreen(
     var showDeleteConfirm by remember { mutableStateOf(false) }
     var showParentQuiz by remember { mutableStateOf(false) }
     var showExtracted by remember { mutableStateOf(false) }
+
+    DisposableEffect(player) {
+        onDispose { player.pause() }
+    }
 
     LaunchedEffect(state.message) {
         state.message?.let {

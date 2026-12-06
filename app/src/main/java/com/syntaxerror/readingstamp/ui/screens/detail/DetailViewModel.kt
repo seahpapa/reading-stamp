@@ -1,5 +1,6 @@
 package com.syntaxerror.readingstamp.ui.screens.detail
 
+import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
@@ -7,6 +8,7 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import com.syntaxerror.readingstamp.data.local.ReadingSessionEntity
 import com.syntaxerror.readingstamp.data.model.StickerType
 import com.syntaxerror.readingstamp.data.repository.ReadingRepository
+import com.syntaxerror.readingstamp.media.AudioPlayerManager
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -26,8 +28,12 @@ data class DetailUiState(
 
 class DetailViewModel(
     private val repository: ReadingRepository,
-    private val sessionId: Long
+    private val sessionId: Long,
+    appContext: Context
 ) : ViewModel() {
+
+    /** 상세 화면의 재생기. onCleared에서 해제한다. */
+    val player: AudioPlayerManager = AudioPlayerManager(appContext)
 
     private val _uiState = MutableStateFlow(DetailUiState())
     val uiState: StateFlow<DetailUiState> = _uiState.asStateFlow()
@@ -121,9 +127,18 @@ class DetailViewModel(
         _uiState.update { it.copy(message = null) }
     }
 
+    override fun onCleared() {
+        super.onCleared()
+        runCatching { player.release() }
+    }
+
     companion object {
-        fun factory(repository: ReadingRepository, sessionId: Long) = viewModelFactory {
-            initializer { DetailViewModel(repository, sessionId) }
+        fun factory(
+            repository: ReadingRepository,
+            sessionId: Long,
+            appContext: Context
+        ) = viewModelFactory {
+            initializer { DetailViewModel(repository, sessionId, appContext) }
         }
     }
 }

@@ -1,5 +1,6 @@
 package com.syntaxerror.readingstamp.ui.screens.calendar
 
+import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
@@ -11,6 +12,7 @@ import com.syntaxerror.readingstamp.data.model.toDbDate
 import com.syntaxerror.readingstamp.data.model.toLocalDateOrNull
 import com.syntaxerror.readingstamp.data.repository.ReadingRepository
 import com.syntaxerror.readingstamp.data.repository.SettingsRepository
+import com.syntaxerror.readingstamp.media.AudioPlayerManager
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -60,8 +62,12 @@ data class CalendarUiState(
 @OptIn(ExperimentalCoroutinesApi::class)
 class CalendarViewModel(
     private val repository: ReadingRepository,
-    private val settingsRepository: SettingsRepository
+    private val settingsRepository: SettingsRepository,
+    appContext: Context
 ) : ViewModel() {
+
+    /** 성장 비교 카드의 재생을 담당. onCleared에서 해제한다. */
+    val player: AudioPlayerManager = AudioPlayerManager(appContext)
 
     private val _uiState = MutableStateFlow(CalendarUiState())
     val uiState: StateFlow<CalendarUiState> = _uiState.asStateFlow()
@@ -175,12 +181,18 @@ class CalendarViewModel(
         )
     }
 
+    override fun onCleared() {
+        super.onCleared()
+        runCatching { player.release() }
+    }
+
     companion object {
         fun factory(
             repository: ReadingRepository,
-            settingsRepository: SettingsRepository
+            settingsRepository: SettingsRepository,
+            appContext: Context
         ) = viewModelFactory {
-            initializer { CalendarViewModel(repository, settingsRepository) }
+            initializer { CalendarViewModel(repository, settingsRepository, appContext) }
         }
     }
 }

@@ -34,6 +34,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
@@ -61,7 +62,6 @@ import com.syntaxerror.readingstamp.ui.components.SectionCard
 import com.syntaxerror.readingstamp.ui.components.SectionTitle
 import com.syntaxerror.readingstamp.ui.components.StarRatingDisplay
 import com.syntaxerror.readingstamp.ui.components.categoryColor
-import com.syntaxerror.readingstamp.ui.components.rememberAudioPlayerManager
 import com.syntaxerror.readingstamp.ui.theme.Amber
 import com.syntaxerror.readingstamp.ui.theme.Coral
 import com.syntaxerror.readingstamp.ui.theme.Teal
@@ -81,9 +81,13 @@ fun CalendarScreen(
     val app = context.applicationContext as ReadingStampApp
     val scope = rememberCoroutineScope()
 
-    val player = rememberAudioPlayerManager()
+    val player = viewModel.player
     val isPlaying by player.isPlaying.collectAsStateWithLifecycle()
     val currentPath by player.currentPath.collectAsStateWithLifecycle()
+
+    DisposableEffect(player) {
+        onDispose { player.pause() }
+    }
 
     val playSession: (ReadingSessionEntity) -> Unit = { session ->
         val file = app.files.resolveAudio(session.audioPath)

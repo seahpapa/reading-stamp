@@ -97,6 +97,8 @@ APK 경로: `app/build/outputs/apk/debug/app-debug.apk`
 ### 백업 · 알림
 - `ZipBackupManager` — `manifest.json` + `audio/` + `photos/` 를 **ZIP 하나**로 내보내기/불러오기
   (`selfRating` 포함, 같은 이름 프로필은 재사용, 없는 파일은 건너뜀)
+- **OS 자동 백업은 끔** (`android:allowBackup="false"`) — 자체 ZIP 백업과의 이중 복원,
+  DB 행과 파일의 불일치를 막기 위해서입니다. 백업은 설정의 `내보내기`만 사용합니다.
 - `WorkManager` 매일 리마인더 — Android 13+ `POST_NOTIFICATIONS` 요청, 오늘 이미 읽었으면 알림 생략
 - 세션 삭제 시 연결된 `.m4a`·`.jpg` **즉시 함께 삭제**, 앱 시작 시 고아 파일 정리
 
@@ -166,6 +168,9 @@ ChildProfileEntity(id, name, dailyGoalMin, weeklyGoalDays, createdAt)
 
 ## 6. 개인정보 · 저작권 원칙
 - 모든 데이터는 **로컬**(Room + 앱 내부 저장소)에만 존재하며 전송되지 않습니다.
+- OS 자동 백업(`allowBackup`)은 꺼져 있고, 사용자가 직접 실행하는 ZIP 백업만 있습니다.
+- 녹음기·플레이어·TTS·OCR은 ViewModel이 소유하고 `onCleared()`에서 해제하며,
+  화면을 벗어나면 진행 중인 녹음·재생을 즉시 멈춥니다.
 - 촬영 사진은 개인 학습 확인용이며, **공유 대상에서 제외**됩니다.
 - 앱에는 광고 SDK·분석 SDK·결제 모듈이 포함되어 있지 않습니다.
 - v1.1+에서 Google Drive 자동 백업 등 **선택형** 확장을 검토할 수 있습니다.

@@ -125,7 +125,7 @@ fun ReadingStampRoot() {
 
             composable(Routes.CALENDAR) {
                 val calendarViewModel: CalendarViewModel = viewModel(
-                    factory = CalendarViewModel.factory(app.repository, app.settings)
+                    factory = CalendarViewModel.factory(app.repository, app.settings, app)
                 )
                 CalendarScreen(
                     viewModel = calendarViewModel,
@@ -155,7 +155,7 @@ fun ReadingStampRoot() {
             ) { entry ->
                 val sessionId = entry.arguments?.getLong("sessionId") ?: 0L
                 val detailViewModel: DetailViewModel = viewModel(
-                    factory = DetailViewModel.factory(app.repository, sessionId)
+                    factory = DetailViewModel.factory(app.repository, sessionId, app)
                 )
                 DetailScreen(
                     viewModel = detailViewModel,

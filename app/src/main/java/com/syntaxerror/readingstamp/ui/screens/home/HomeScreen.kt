@@ -81,7 +81,6 @@ import com.syntaxerror.readingstamp.data.model.toDbDate
 import com.syntaxerror.readingstamp.media.AudioPlayerManager
 import com.syntaxerror.readingstamp.media.AudioRecorderManager
 import com.syntaxerror.readingstamp.media.RecordedAudio
-import com.syntaxerror.readingstamp.media.TtsNarrator
 import com.syntaxerror.readingstamp.ui.components.AudioScrubber
 import com.syntaxerror.readingstamp.ui.components.CategoryChip
 import com.syntaxerror.readingstamp.ui.components.EmptyState
@@ -95,7 +94,6 @@ import com.syntaxerror.readingstamp.ui.components.StarRatingSelector
 import com.syntaxerror.readingstamp.ui.components.StatColumn
 import com.syntaxerror.readingstamp.ui.components.Waveform
 import com.syntaxerror.readingstamp.ui.components.categoryColor
-import com.syntaxerror.readingstamp.ui.components.rememberAudioPlayerManager
 import com.syntaxerror.readingstamp.ui.theme.Amber
 import com.syntaxerror.readingstamp.ui.theme.Coral
 import com.syntaxerror.readingstamp.ui.theme.Teal
@@ -118,24 +116,28 @@ fun HomeScreen(
     val scope = rememberCoroutineScope()
 
     // ---------------------------------------------------------------- 녹음기
-    val recorder = remember { AudioRecorderManager(context) }
-    DisposableEffect(recorder) {
-        onDispose { recorder.release() }
-    }
+    // 녹음기·미리듣기 플레이어·TTS는 ViewModel이 소유하고 onCleared에서 해제한다.
+    val recorder = viewModel.recorder
     val recorderState by recorder.state.collectAsStateWithLifecycle()
     val elapsedSec by recorder.elapsedSec.collectAsStateWithLifecycle()
     var wave by remember { mutableStateOf(List(42) { 0.06f }) }
     var recorded by remember { mutableStateOf<RecordedAudio?>(null) }
 
-    val previewPlayer = rememberAudioPlayerManager()
+    val previewPlayer = viewModel.previewPlayer
     val previewPlaying by previewPlayer.isPlaying.collectAsStateWithLifecycle()
 
     // ---------------------------------------------------------------- TTS
-    val tts = remember { TtsNarrator(context) }
-    DisposableEffect(tts) {
-        onDispose { tts.shutdown() }
-    }
+    val tts = viewModel.tts
     LaunchedEffect(state.voiceLocale) { tts.setVoice(state.voiceLocale) }
+
+    // 화면을 벗어나면 진행 중인 녹음·미리듣기·TTS를 멈춘다(자원은 ViewModel이 해제).
+    DisposableEffect(recorder, previewPlayer, tts) {
+        onDispose {
+            recorder.cancel()
+            previewPlayer.stop()
+            tts.stop()
+        }
+    }
 
     KeepScreenOn(recorderState != AudioRecorderManager.State.IDLE)
 
