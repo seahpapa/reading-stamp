@@ -98,7 +98,9 @@ dependencies {
     implementation(libs.androidx.media3.exoplayer)
     implementation(libs.androidx.media3.common)
 
-    implementation(libs.google.mlkit.text.recognition)
+    // 한글+라틴 문자를 함께 읽는 번들 모델. 라틴 전용 모델은 한글을 `0l`, `94öCH` 처럼
+    // 깨진 알파벳으로 바꿔 버려서, 단어장의 한글 뜻이 본문으로 새어 들어왔다.
+    implementation(libs.google.mlkit.text.recognition.korean)
 
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.kotlinx.coroutines.android)

@@ -8,7 +8,7 @@ import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.text.Text
 import com.google.mlkit.vision.text.TextRecognition
 import com.google.mlkit.vision.text.TextRecognizer
-import com.google.mlkit.vision.text.latin.TextRecognizerOptions
+import com.google.mlkit.vision.text.korean.KoreanTextRecognizerOptions
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -23,25 +23,26 @@ import kotlin.coroutines.resumeWithException
 /**
  * 사진에서 뽑아낸 영어 본문.
  * [sentences]는 문장별 재청취용으로 나눈 목록이다.
+ * [skippedLines]는 본문이 아니라고 버린 OCR 줄 수다.
  */
 data class ExtractedText(
     val sentences: List<String>,
     val rawText: String,
     val scannedPhotos: Int,
-    val skippedBlocks: Int
+    val skippedLines: Int
 ) {
     val isEmpty: Boolean get() = sentences.isEmpty()
 }
 
 /**
- * ML Kit Text Recognition(라틴 문자)으로 사진에서 영어 본문을 자동 추출한다.
+ * ML Kit Text Recognition(한국어 모델: 한글+라틴 문자)으로 사진에서 영어 본문을 자동 추출한다.
  *
- * 자르기(크롭) 없이 동작하며 다음 블록은 걸러 낸다.
- *  1. 한글이 포함된 블록  (단어장, 한국어 광고 등)
- *  2. 세로로 긴 텍스트(사진 출처 표기)
- *  3. 날짜·쪽수·레벨·출판사 같은 짧은 메타 블록
- *  4. 문장부호가 없고 너무 짧은 조각
- * 남은 블록은 위 → 아래, 왼쪽 → 오른쪽 순서로 이어 붙인다.
+ * ML Kit 호출(번들 모델)만 이 클래스가 맡고, 실제 판별은 [OcrPostProcessor]가 한다.
+ * 블록 단위가 아니라 줄(Line) 단위로 위치까지 받아 다음 순서로 본문만 남긴다.
+ *  1. 쓰레기 줄 제거 — 깨진 문자·한글·세로 캡션·너무 짧은 줄
+ *  2. 위치로 문단 묶기
+ *  3. 문장이 실제 영어 산문인지 점수로 확인
+ * 통과한 문단이 없으면 빈 결과를 돌려준다(깨진 문장을 억지로 보여주지 않는다).
  */
 class OcrTextExtractor(private val context: Context) {
 
@@ -56,7 +57,9 @@ class OcrTextExtractor(private val context: Context) {
     private val recognizer: TextRecognizer
         get() = synchronized(recognizerLock) {
             recognizerInstance ?: TextRecognition
-                .getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
+                // 한글+라틴 문자를 함께 읽는 한국어 모델. 라틴 전용 모델은 한글을 읽지 못해
+                // `0l`, `94öCH` 같은 깨진 문자열로 돌려주었다.
+                .getClient(KoreanTextRecognizerOptions.Builder().build())
                 .also { recognizerInstance = it }
         }
 
@@ -64,49 +67,41 @@ class OcrTextExtractor(private val context: Context) {
         if (files.isEmpty()) {
             return@withContext ExtractedText(emptyList(), "", 0, 0)
         }
-        val blocks = mutableListOf<String>()
+        val paragraphs = mutableListOf<String>()
+        val sentences = mutableListOf<String>()
         var skipped = 0
         var scanned = 0
         for (file in files) {
             if (!file.exists()) continue
             scanned++
             val result = runCatching { recognize(file) }.getOrNull() ?: continue
-            val sorted = result.textBlocks
-                .filter { it.text.isNotBlank() }
-                .sortedWith(
-                    compareBy(
-                        { it.boundingBox?.top ?: Int.MAX_VALUE },
-                        { it.boundingBox?.left ?: Int.MAX_VALUE }
-                    )
-                )
-            for (block in sorted) {
-                if (shouldKeep(block)) {
-                    blocks += block.text.trim()
-                } else {
-                    skipped++
-                }
-            }
+            // 사진마다 좌표계가 다르므로 한 장씩 따로 처리한다.
+            val body = OcrPostProcessor.process(collectLines(result))
+            paragraphs += body.paragraphs
+            sentences += body.sentences
+            skipped += body.droppedLines
         }
-        val raw = blocks.joinToString(separator = "\n\n")
         ExtractedText(
-            sentences = splitSentences(raw),
-            rawText = raw,
+            sentences = sentences,
+            rawText = paragraphs.joinToString(separator = "\n\n"),
             scannedPhotos = scanned,
-            skippedBlocks = skipped
+            skippedLines = skipped
         )
     }
 
-    /** 추출된 본문을 문장 단위로 나눈다. */
-    fun splitSentences(raw: String): List<String> {
-        if (raw.isBlank()) return emptyList()
-        val pieces = raw
-            .replace("\r", "")
-            .split(SENTENCE_BOUNDARY)
-            .flatMap { it.split('\n') }
-            .map { it.replace(WHITESPACE, " ").trim() }
-            .filter { it.length >= 8 && it.any(Char::isLetter) }
-        return pieces
+    /** ML Kit 결과를 블록 → 줄로 내려가 위치와 함께 [OcrLine]으로 옮긴다. */
+    private fun collectLines(result: Text): List<OcrLine> = buildList {
+        for (block in result.textBlocks) {
+            for (line in block.lines) {
+                val box = line.boundingBox ?: continue
+                if (line.text.isBlank()) continue
+                add(OcrLine(line.text, box.left, box.top, box.right, box.bottom))
+            }
+        }
     }
+
+    /** 추출된 본문을 문장 단위로 나눈다. */
+    fun splitSentences(raw: String): List<String> = OcrPostProcessor.splitSentences(raw)
 
     /** 실제로 생성된 엔진만 닫는다. 생성 전이면 아무 것도 하지 않는다. */
     fun close() {
@@ -131,46 +126,6 @@ class OcrTextExtractor(private val context: Context) {
         }
     }
 
-    private fun shouldKeep(block: Text.TextBlock): Boolean {
-        val compact = block.text.trim().replace(WHITESPACE, " ")
-        if (compact.length < 12) return false
-        if (HANGUL.containsMatchIn(compact)) return false
-
-        val letters = compact.count { it.isLetter() }
-        if (letters < 5) return false
-        val latinLetters = compact.count { it.isLetter() && it.code < 0x0250 }
-        if (latinLetters.toFloat() / letters < 0.6f) return false
-
-        val box = block.boundingBox
-        if (box != null) {
-            val width = box.width()
-            val height = box.height()
-            if (width <= 0 || height <= 0) return false
-            // 세로로 긴 표기(책등, 사진 출처) 제외
-            if (height > width * 1.6f) return false
-            // 사진 속 작은 조각 제외
-            if (width < 110 || height < 16) return false
-        }
-
-        if (META_PATTERN.containsMatchIn(compact)) return false
-
-        val punctuation = compact.count { it == '.' || it == '?' || it == '!' }
-        return when {
-            compact.length >= 40 -> true
-            punctuation >= 1 && compact.length >= 12 -> true
-            else -> false
-        }
-    }
-
-    private companion object {
-        val HANGUL = Regex("[\\uAC00-\\uD7A3\\u3131-\\u318E]")
-        val WHITESPACE = Regex("\\s+")
-        val SENTENCE_BOUNDARY = Regex("(?<=[.!?])\\s+")
-        val META_PATTERN = Regex(
-            "^(LEVEL|PAGE|PAGES|VOL|NO\\.?|DATE|PHOTO|SOURCE|ISBN|WWW|HTTPS?|COPYRIGHT|©|ⓒ)\\b.*",
-            RegexOption.IGNORE_CASE
-        )
-    }
 }
 
 /**

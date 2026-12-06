@@ -139,10 +139,22 @@ fun NativeListeningSheet(
                         EmptyState(
                             emoji = "🔍",
                             title = "영어 본문을 찾지 못했어요",
-                            description = "글자가 잘 보이게, 책을 조금 펴서 다시 찍어 보세요."
+                            description = "기사 본문이 크게 보이도록 다시 찍어 주세요.\n" +
+                                "글자만 선명하게 나오면 훨씬 잘 찾아요."
                         )
-                        Button(onClick = onRetry, shape = RoundedCornerShape(50)) {
-                            Text("다시 읽기")
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Button(onClick = onRetry, shape = RoundedCornerShape(50)) {
+                                Text("다시 읽기")
+                            }
+                            FilledTonalButton(
+                                onClick = {
+                                    tts.stop()
+                                    onDismiss()
+                                },
+                                shape = RoundedCornerShape(50)
+                            ) {
+                                Text("닫기")
+                            }
                         }
                     }
                 }
