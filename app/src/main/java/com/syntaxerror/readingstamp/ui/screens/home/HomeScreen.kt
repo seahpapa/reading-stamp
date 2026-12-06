@@ -310,18 +310,6 @@ fun HomeScreen(
                         }
                     }
                 }
-
-                item {
-                    Text(
-                        text = "촬영한 사진은 기기 내부에만 저장되며, 개인 학습 확인용으로만 사용해 주세요.",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        textAlign = TextAlign.Center,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(top = 4.dp)
-                    )
-                }
             }
 
             RecordDock(
