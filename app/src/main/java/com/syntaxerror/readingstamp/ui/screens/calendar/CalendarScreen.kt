@@ -238,6 +238,8 @@ fun CalendarScreen(
                     onPlay = playSession
                 )
             }
+        } else {
+            item { GrowthEmptyCard() }
         }
 
         item {
@@ -544,6 +546,28 @@ private fun SessionCard(
 }
 
 // ------------------------------------------------------------------ 발음 성장 비교
+
+@Composable
+private fun GrowthEmptyCard() {
+    SectionCard(
+        color = CompareBg,
+        borderColor = CompareBorder,
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 16.dp)
+    ) {
+        Text(
+            text = "발음 성장 비교 (무료)",
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.Bold,
+            color = CompareInk
+        )
+        Spacer(Modifier.height(4.dp))
+        Text(
+            text = "같은 책을 두 번 읽으면 첫 녹음과 최근 녹음을 나란히 들으며 성장을 비교할 수 있어요.",
+            style = MaterialTheme.typography.bodySmall,
+            color = TextMain
+        )
+    }
+}
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
