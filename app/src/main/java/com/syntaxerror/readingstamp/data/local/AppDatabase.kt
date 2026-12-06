@@ -8,7 +8,7 @@ import androidx.room.TypeConverters
 
 @Database(
     entities = [ReadingSessionEntity::class, ChildProfileEntity::class],
-    version = 1,
+    version = DatabaseMigrations.VERSION_V2,
     exportSchema = true
 )
 @TypeConverters(Converters::class)
@@ -29,7 +29,8 @@ abstract class AppDatabase : RoomDatabase() {
                     AppDatabase::class.java,
                     DB_NAME
                 )
-                    .fallbackToDestructiveMigration()
+                    // v1.0/1.1 기록을 보존하며 올린다. fallbackToDestructiveMigration은 쓰지 않는다.
+                    .addMigrations(*DatabaseMigrations.ALL)
                     .build()
                     .also { instance = it }
             }

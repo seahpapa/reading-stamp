@@ -31,6 +31,7 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PhotoCamera
@@ -74,7 +75,10 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.syntaxerror.readingstamp.ReadingStampApp
 import com.syntaxerror.readingstamp.data.local.ReadingSessionEntity
 import com.syntaxerror.readingstamp.data.model.ReadingCategory
+import com.syntaxerror.readingstamp.data.model.ReviewLoop
+import com.syntaxerror.readingstamp.data.model.StickerType
 import com.syntaxerror.readingstamp.data.model.formatDuration
+import com.syntaxerror.readingstamp.data.model.toDbDate
 import com.syntaxerror.readingstamp.media.AudioPlayerManager
 import com.syntaxerror.readingstamp.media.AudioRecorderManager
 import com.syntaxerror.readingstamp.media.RecordedAudio
@@ -97,11 +101,13 @@ import com.syntaxerror.readingstamp.ui.theme.Coral
 import com.syntaxerror.readingstamp.ui.theme.CoralSoft
 import com.syntaxerror.readingstamp.ui.theme.Success
 import com.syntaxerror.readingstamp.ui.theme.SuccessBorder
+import com.syntaxerror.readingstamp.ui.theme.SuccessSoft
 import com.syntaxerror.readingstamp.ui.theme.TextMain
 import com.syntaxerror.readingstamp.ui.theme.TextSub
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.io.File
+import java.time.LocalDate
 import kotlin.math.abs
 import kotlin.math.sin
 
@@ -111,12 +117,19 @@ fun HomeScreen(
     viewModel: HomeViewModel,
     snackbarHostState: SnackbarHostState,
     onOpenCalendar: () -> Unit,
-    onOpenDetail: (Long) -> Unit
+    onOpenDetail: (Long) -> Unit,
+    childMode: Boolean = false,
+    onSwitchToParent: (() -> Unit)? = null
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val app = context.applicationContext as ReadingStampApp
     val scope = rememberCoroutineScope()
+
+    // 아이 모드: 오늘 부모님이 확인한 기록이 있으면 상단에 칭찬 카드를 띄운다.
+    val confirmedToday = remember(state.todaySessions) {
+        ReviewLoop.confirmedOn(state.todaySessions, LocalDate.now().toDbDate())
+    }
 
     // ---------------------------------------------------------------- 녹음기
     // 녹음기·미리듣기 플레이어·TTS는 ViewModel이 소유하고 onCleared에서 해제한다.
@@ -250,11 +263,22 @@ fun HomeScreen(
             ),
             verticalArrangement = Arrangement.spacedBy(Dimens.cardGap)
         ) {
+            if (childMode && onSwitchToParent != null) {
+                item { ParentModeEntry(onSwitch = onSwitchToParent) }
+            }
+
             item {
                 HeroCard(
                     state = state,
+                    childMode = childMode,
                     onOpenCalendar = onOpenCalendar
                 )
+            }
+
+            if (childMode && confirmedToday != null) {
+                item {
+                    ConfirmedBanner(session = confirmedToday)
+                }
             }
 
             item {
@@ -337,6 +361,7 @@ fun HomeScreen(
                 item {
                     TodayCard(
                         sessions = state.todaySessions,
+                        childMode = childMode,
                         onOpenDetail = onOpenDetail
                     )
                 }
@@ -387,6 +412,15 @@ fun HomeScreen(
                         style = MaterialTheme.typography.bodySmall,
                         color = TextSub
                     )
+                    if (childMode) {
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            text = "저장하면 부모님께 확인을 기다려요.",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Blue,
+                            textAlign = TextAlign.Center
+                        )
+                    }
                 }
             },
             confirmButton = {
@@ -404,7 +438,86 @@ fun HomeScreen(
 // ------------------------------------------------------------------ 히어로 카드
 
 @Composable
-private fun HeroCard(state: HomeUiState, onOpenCalendar: () -> Unit) {
+private fun ParentModeEntry(onSwitch: () -> Unit) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.End
+    ) {
+        Surface(
+            onClick = onSwitch,
+            shape = RoundedCornerShape(50),
+            color = CardWhite,
+            border = BorderStroke(1.dp, CardBorder)
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(
+                    Icons.Rounded.Lock,
+                    contentDescription = null,
+                    tint = TextSub,
+                    modifier = Modifier.size(14.dp)
+                )
+                Spacer(Modifier.width(5.dp))
+                Text(
+                    text = "부모 모드",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = TextSub
+                )
+            }
+        }
+    }
+}
+
+/** 부모님이 오늘 리딩을 확인했을 때 아이에게 보여 주는 칭찬 카드. */
+@Composable
+private fun ConfirmedBanner(session: ReadingSessionEntity) {
+    val sticker = session.effectiveSticker
+    SectionCard(color = SuccessSoft, borderColor = SuccessBorder) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                text = if (sticker == StickerType.NONE) "⭐" else sticker.emoji,
+                fontSize = 30.sp
+            )
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(
+                    text = "부모님이 확인했어요!",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = Success
+                )
+                Spacer(Modifier.height(3.dp))
+                Text(
+                    text = buildString {
+                        append(session.title)
+                        if (sticker != StickerType.NONE) append(" · ${sticker.label}")
+                    },
+                    style = MaterialTheme.typography.labelMedium,
+                    color = TextMain,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                if (!session.parentNote.isNullOrBlank()) {
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = "\"${session.parentNote}\"",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = TextMain
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun HeroCard(
+    state: HomeUiState,
+    childMode: Boolean,
+    onOpenCalendar: () -> Unit
+) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -467,7 +580,11 @@ private fun HeroCard(state: HomeUiState, onOpenCalendar: () -> Unit) {
                     )
                     Spacer(Modifier.width(8.dp))
                     Text(
-                        text = "확인 대기중 ${state.stats.pendingCount}건 · 부모 확인하기",
+                        text = if (childMode) {
+                            "부모님 확인 대기 ${state.stats.pendingCount}건"
+                        } else {
+                            "확인 대기중 ${state.stats.pendingCount}건 · 부모 확인하기"
+                        },
                         style = MaterialTheme.typography.labelMedium,
                         color = Color.White,
                         modifier = Modifier.weight(1f)
@@ -993,6 +1110,7 @@ private fun NativeListeningCard(state: HomeUiState, onOpen: () -> Unit) {
 @Composable
 private fun TodayCard(
     sessions: List<ReadingSessionEntity>,
+    childMode: Boolean,
     onOpenDetail: (Long) -> Unit
 ) {
     SectionCard {
@@ -1046,7 +1164,13 @@ private fun TodayCard(
                             }
                             Spacer(Modifier.width(8.dp))
                             Text(
-                                text = if (session.parentChecked) "칭찬 완료" else "부모 확인 대기중",
+                                text = when {
+                                    childMode && session.parentChecked ->
+                                        "부모님 확인 완료 ${session.effectiveSticker.emoji}".trim()
+                                    childMode -> "부모님 확인 대기중"
+                                    session.parentChecked -> "칭찬 완료"
+                                    else -> "부모 확인 대기중"
+                                },
                                 style = MaterialTheme.typography.labelSmall,
                                 color = if (session.parentChecked) Success else TextSub
                             )

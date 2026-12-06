@@ -92,7 +92,8 @@ import kotlinx.coroutines.launch
 @Composable
 fun SettingsScreen(
     viewModel: SettingsViewModel,
-    snackbarHostState: SnackbarHostState
+    snackbarHostState: SnackbarHostState,
+    onRequestChildMode: () -> Unit = {}
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
@@ -339,6 +340,12 @@ fun SettingsScreen(
                             colors = blueSwitchColors()
                         )
                     }
+                )
+                ListRow(
+                    title = "아이 모드로 전환",
+                    subtitle = "같은 폰을 아이 화면으로 바꿔요 · 기록은 그대로",
+                    status = "전환",
+                    onClick = onRequestChildMode
                 )
                 ListRow(
                     title = "기록 백업 파일 내보내기",

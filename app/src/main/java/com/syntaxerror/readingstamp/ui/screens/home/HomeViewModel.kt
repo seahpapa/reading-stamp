@@ -302,7 +302,7 @@ class HomeViewModel(
                     title = "",
                     photoNames = emptyList(),
                     extracted = null,
-                    message = "오늘의 리딩을 저장했어요."
+                    message = "오늘의 리딩을 저장했어요. 부모님 확인을 기다려요."
                 )
             }
         }

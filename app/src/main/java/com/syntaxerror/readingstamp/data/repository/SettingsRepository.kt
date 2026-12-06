@@ -2,6 +2,7 @@ package com.syntaxerror.readingstamp.data.repository
 
 import android.content.Context
 import android.content.SharedPreferences
+import com.syntaxerror.readingstamp.data.model.UserRole
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -17,7 +18,9 @@ data class AppSettings(
     val reminderEnabled: Boolean = false,
     val reminderHour: Int = 19,
     val reminderMinute: Int = 30,
-    val parentLockEnabled: Boolean = false
+    val parentLockEnabled: Boolean = false,
+    /** null이면 아직 역할을 고르지 않은 첫 실행 상태. */
+    val role: UserRole? = null
 ) {
     val speechLocale: Locale
         get() = voiceLocale.toLocale()
@@ -50,7 +53,8 @@ class SettingsRepository(context: Context) {
         reminderEnabled = prefs.getBoolean(KEY_REMINDER_ENABLED, false),
         reminderHour = prefs.getInt(KEY_REMINDER_HOUR, 19),
         reminderMinute = prefs.getInt(KEY_REMINDER_MINUTE, 30),
-        parentLockEnabled = prefs.getBoolean(KEY_PARENT_LOCK, false)
+        parentLockEnabled = prefs.getBoolean(KEY_PARENT_LOCK, false),
+        role = UserRole.fromStorage(prefs.getString(KEY_ROLE, null))
     )
 
     private fun update(block: (AppSettings) -> AppSettings) {
@@ -63,6 +67,7 @@ class SettingsRepository(context: Context) {
             putInt(KEY_REMINDER_HOUR, next.reminderHour)
             putInt(KEY_REMINDER_MINUTE, next.reminderMinute)
             putBoolean(KEY_PARENT_LOCK, next.parentLockEnabled)
+            if (next.role != null) putString(KEY_ROLE, next.role.storageKey)
             apply()
         }
         _settings.value = next
@@ -87,6 +92,9 @@ class SettingsRepository(context: Context) {
 
     fun setParentLock(enabled: Boolean) = update { it.copy(parentLockEnabled = enabled) }
 
+    /** 역할 선택·전환. 데이터는 그대로 두고 화면 구성만 바뀌다. */
+    fun setRole(role: UserRole) = update { it.copy(role = role) }
+
     private companion object {
         const val PREFS_NAME = "readingstamp_settings"
         const val KEY_ACTIVE_PROFILE = "active_profile_id"
@@ -96,5 +104,6 @@ class SettingsRepository(context: Context) {
         const val KEY_REMINDER_HOUR = "reminder_hour"
         const val KEY_REMINDER_MINUTE = "reminder_minute"
         const val KEY_PARENT_LOCK = "parent_lock"
+        const val KEY_ROLE = "user_role"
     }
 }

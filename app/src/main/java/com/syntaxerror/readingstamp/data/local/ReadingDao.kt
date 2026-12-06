@@ -113,13 +113,14 @@ interface ReadingDao {
 
     @Query(
         "UPDATE reading_sessions SET parentChecked = :checked, stickerType = :sticker, " +
-            "parentNote = :note, updatedAt = :updatedAt WHERE id = :id"
+            "parentNote = :note, checkedAt = :checkedAt, updatedAt = :updatedAt WHERE id = :id"
     )
     suspend fun updateParentCheck(
         id: Long,
         checked: Boolean,
         sticker: StickerType,
         note: String?,
+        checkedAt: Long?,
         updatedAt: Long
     )
 

@@ -59,6 +59,8 @@ data class BackupSession(
     val parentChecked: Boolean = false,
     val stickerType: String = "NONE",
     val parentNote: String? = null,
+    /** 부모 확인 시각(ms). v1.2 백업부터 포함되며, 예전 백업에는 없다. */
+    val checkedAt: Long? = null,
     val selfRating: Int = 0,
     val createdAt: Long = 0L,
     val updatedAt: Long = 0L
@@ -120,6 +122,7 @@ class ZipBackupManager(
                     parentChecked = it.parentChecked,
                     stickerType = it.stickerType.name,
                     parentNote = it.parentNote,
+                    checkedAt = it.checkedAt,
                     selfRating = it.selfRating,
                     createdAt = it.createdAt,
                     updatedAt = it.updatedAt
@@ -262,6 +265,7 @@ class ZipBackupManager(
                     parentChecked = session.parentChecked,
                     stickerType = StickerType.fromName(session.stickerType),
                     parentNote = session.parentNote,
+                    checkedAt = session.checkedAt,
                     selfRating = session.selfRating.coerceIn(0, 3),
                     createdAt = session.createdAt,
                     updatedAt = session.updatedAt

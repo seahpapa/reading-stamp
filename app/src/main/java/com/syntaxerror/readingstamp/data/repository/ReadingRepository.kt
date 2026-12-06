@@ -4,6 +4,7 @@ import com.syntaxerror.readingstamp.data.local.ChildProfileEntity
 import com.syntaxerror.readingstamp.data.local.ReadingDao
 import com.syntaxerror.readingstamp.data.local.ReadingSessionEntity
 import com.syntaxerror.readingstamp.data.model.ReadingStats
+import com.syntaxerror.readingstamp.data.model.ReviewLoop
 import com.syntaxerror.readingstamp.data.model.StickerType
 import com.syntaxerror.readingstamp.data.model.TitleComparison
 import com.syntaxerror.readingstamp.data.model.toDbDate
@@ -107,15 +108,36 @@ class ReadingRepository(
         sticker: StickerType,
         note: String?
     ) {
-        // 확인 도장을 해제하면 스티커도 함께 내린다.
-        val effectiveSticker = if (checked) sticker else StickerType.NONE
+        // 확인 도장을 해제하면 스티커·메모·확인 시각도 함께 내린다(아이 화면에서 같이 사라져야 하므로).
+        val now = System.currentTimeMillis()
+        val fields = ReviewLoop.reviewFields(checked, sticker, note, now)
         dao.updateParentCheck(
             id = id,
-            checked = checked,
-            sticker = effectiveSticker,
-            note = note?.trim()?.takeIf { it.isNotEmpty() },
-            updatedAt = System.currentTimeMillis()
+            checked = fields.checked,
+            sticker = fields.sticker,
+            note = fields.note,
+            checkedAt = fields.checkedAt,
+            updatedAt = now
         )
+    }
+
+    /**
+     * 아이가 기존 기록의 녹음을 다시 올린다.
+     * 부모 확인은 '대기'로 초기화되고, 이전 오디오 파일은 지운다.
+     */
+    suspend fun replaceRecording(id: Long, audioName: String, durationSec: Int): Boolean {
+        val session = dao.getById(id) ?: return false
+        val updated = ReviewLoop.reRecorded(
+            session = session,
+            audioName = audioName,
+            durationSec = durationSec,
+            now = System.currentTimeMillis()
+        )
+        dao.update(updated)
+        if (session.audioPath != null && session.audioPath != audioName) {
+            runCatching { files.deleteAudio(session.audioPath) }
+        }
+        return true
     }
 
     suspend fun updateSelfRating(id: Long, rating: Int) {

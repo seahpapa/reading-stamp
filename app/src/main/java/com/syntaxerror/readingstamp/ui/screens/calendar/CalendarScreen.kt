@@ -66,16 +66,20 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.syntaxerror.readingstamp.ReadingStampApp
 import com.syntaxerror.readingstamp.data.local.ReadingSessionEntity
 import com.syntaxerror.readingstamp.data.model.TitleComparison
+import com.syntaxerror.readingstamp.data.model.ReviewLoop
+import com.syntaxerror.readingstamp.data.model.StickerType
 import com.syntaxerror.readingstamp.data.model.formatDuration
 import com.syntaxerror.readingstamp.data.model.formatFriendlyDate
 import com.syntaxerror.readingstamp.data.model.toDbDate
 import com.syntaxerror.readingstamp.data.model.toLocalDateOrNull
 import com.syntaxerror.readingstamp.ui.components.CategoryTag
+import com.syntaxerror.readingstamp.ui.components.DonePill
 import com.syntaxerror.readingstamp.ui.components.EmptyState
 import com.syntaxerror.readingstamp.ui.components.SectionCard
 import com.syntaxerror.readingstamp.ui.components.WaitingPill
 import com.syntaxerror.readingstamp.ui.theme.Blue
 import com.syntaxerror.readingstamp.ui.theme.BlueSoft
+import com.syntaxerror.readingstamp.ui.theme.BlueSoftStrong
 import com.syntaxerror.readingstamp.ui.theme.CardBorder
 import com.syntaxerror.readingstamp.ui.theme.CardWhite
 import com.syntaxerror.readingstamp.ui.theme.CompareBg
@@ -96,6 +100,7 @@ import java.time.YearMonth
 fun CalendarScreen(
     viewModel: CalendarViewModel,
     snackbarHostState: SnackbarHostState,
+    childMode: Boolean = false,
     onOpenDetail: (Long) -> Unit
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -153,6 +158,23 @@ fun CalendarScreen(
     }
     val visibleRecords = if (showAllMonth) monthRecords else state.selectedSessions
 
+    // 아이 모드: 부모님이 확인한 날은 초록 '확인' 도장으로 구분한다.
+    val confirmedDays = remember(state.allSessions, state.month) {
+        if (!childMode) {
+            emptySet<Int>()
+        } else {
+            ReviewLoop.dayMarks(state.allSessions)
+                .filterValues { it == ReviewLoop.DayMark.CONFIRMED }
+                .keys
+                .mapNotNull { date ->
+                    date.toLocalDateOrNull()?.let { parsed ->
+                        if (YearMonth.from(parsed) == state.month) parsed.dayOfMonth else null
+                    }
+                }
+                .toSet()
+        }
+    }
+
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(
@@ -163,6 +185,24 @@ fun CalendarScreen(
         ),
         verticalArrangement = Arrangement.spacedBy(Dimens.cardGap)
     ) {
+        if (childMode) {
+            item {
+                Column {
+                    Text(
+                        text = "내 달력",
+                        style = MaterialTheme.typography.headlineSmall,
+                        color = TextMain
+                    )
+                    Spacer(Modifier.height(3.dp))
+                    Text(
+                        text = "읽은 날과 부모님이 보내 준 확인 도장을 볼 수 있어요",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = TextSub
+                    )
+                }
+            }
+        }
+
         item {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -211,6 +251,8 @@ fun CalendarScreen(
             MonthCard(
                 month = state.month,
                 dayCounts = state.monthDayCounts,
+                confirmedDays = confirmedDays,
+                childMode = childMode,
                 selectedDate = state.selectedDate,
                 isCurrentMonth = YearMonth.from(LocalDate.now()) == state.month,
                 onPrevious = viewModel::previousMonth,
@@ -246,6 +288,7 @@ fun CalendarScreen(
             FilterRow(
                 selected = state.filter,
                 pendingCount = state.pendingCount,
+                childMode = childMode,
                 onSelect = { filter ->
                     viewModel.selectFilter(filter)
                 }
@@ -261,6 +304,7 @@ fun CalendarScreen(
                 Column(Modifier.weight(1f)) {
                     Text(
                         text = when {
+                            isPending && childMode -> "확인 대기 ${state.pendingCount}건"
                             isPending -> "확인 대기중 ${state.pendingCount}건"
                             showAllMonth -> "${state.month.monthValue}월 리딩 기록 ${visibleRecords.size}개"
                             else -> "${formatFriendlyDate(state.selectedDate)} 리딩 기록"
@@ -293,7 +337,13 @@ fun CalendarScreen(
                         "이 날은 기록이 없어요"
                     },
                     description = if (state.filter == CalendarFilter.PENDING) {
-                        "모든 기록에 부모 확인 도장이 찍혀 있어요."
+                        if (childMode) {
+                            "부모님이 모두 확인해 주셨어요."
+                        } else {
+                            "모든 기록에 부모 확인 도장이 찍혀 있어요."
+                        }
+                    } else if (childMode) {
+                        "부모님이 확인해 주시면 이 날짜에 확인 도장이 생겨요."
                     } else {
                         "다른 날짜를 눌러 보거나, 오늘 리딩을 기록해 보세요."
                     }
@@ -306,6 +356,7 @@ fun CalendarScreen(
                         SessionCard(
                             session = session,
                             showDate = showAllMonth,
+                            childMode = childMode,
                             onClick = { onOpenDetail(session.id) }
                         )
                     }
@@ -321,6 +372,8 @@ fun CalendarScreen(
 private fun MonthCard(
     month: YearMonth,
     dayCounts: Map<Int, Int>,
+    confirmedDays: Set<Int>,
+    childMode: Boolean,
     selectedDate: String,
     isCurrentMonth: Boolean,
     onPrevious: () -> Unit,
@@ -392,6 +445,7 @@ private fun MonthCard(
                         val date = month.atDay(day)
                         val dateText = date.toDbDate()
                         val count = dayCounts[day] ?: 0
+                        val confirmed = day in confirmedDays
                         val isSelected = dateText == selectedDate
                         val isToday = date == today
 
@@ -411,9 +465,21 @@ private fun MonthCard(
                                     .clip(RoundedCornerShape(8.dp))
                                     .then(
                                         when {
+                                            isToday && confirmed -> Modifier
+                                                .background(SuccessSoft)
+                                                .border(1.5.dp, Blue, RoundedCornerShape(8.dp))
+
                                             isToday -> Modifier
                                                 .background(CardWhite)
                                                 .border(1.5.dp, Blue, RoundedCornerShape(8.dp))
+
+                                            confirmed -> Modifier
+                                                .background(SuccessSoft)
+                                                .border(1.dp, SuccessBorder, RoundedCornerShape(8.dp))
+
+                                            count > 0 && childMode -> Modifier
+                                                .background(BlueSoft)
+                                                .border(1.dp, BlueSoftStrong, RoundedCornerShape(8.dp))
 
                                             count > 0 -> Modifier
                                                 .background(SuccessSoft)
@@ -431,7 +497,10 @@ private fun MonthCard(
                                     style = MaterialTheme.typography.labelMedium,
                                     fontWeight = if (isToday || count > 0) FontWeight.SemiBold else FontWeight.Normal,
                                     color = when {
+                                        isToday && confirmed -> Success
                                         isToday -> Blue
+                                        confirmed -> Success
+                                        count > 0 && childMode -> Blue
                                         count > 0 -> Success
                                         else -> TextSub
                                     }
@@ -440,18 +509,18 @@ private fun MonthCard(
                             if (isToday) {
                                 Spacer(Modifier.height(1.dp))
                                 Text(
-                                    text = "오늘",
+                                    text = if (childMode && confirmed) "오늘 확인" else "오늘",
                                     style = MaterialTheme.typography.labelSmall,
                                     fontSize = 9.sp,
-                                    color = Blue
+                                    color = if (childMode && confirmed) Success else Blue
                                 )
                             } else if (count > 0) {
                                 Spacer(Modifier.height(1.dp))
                                 Text(
-                                    text = "완료",
+                                    text = if (childMode && confirmed) "확인" else "완료",
                                     style = MaterialTheme.typography.labelSmall,
                                     fontSize = 9.sp,
-                                    color = Success
+                                    color = if (childMode && confirmed) Success else if (childMode) Blue else Success
                                 )
                             }
                         }
@@ -469,12 +538,13 @@ private fun MonthCard(
 private fun FilterRow(
     selected: CalendarFilter,
     pendingCount: Int,
+    childMode: Boolean,
     onSelect: (CalendarFilter) -> Unit
 ) {
     LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         items(CalendarFilter.entries.toList()) { filter ->
             val label = if (filter == CalendarFilter.PENDING) {
-                "확인 대기중 $pendingCount"
+                if (childMode) "확인 대기 $pendingCount" else "확인 대기중 $pendingCount"
             } else {
                 filter.label
             }
@@ -505,6 +575,7 @@ private fun FilterRow(
 private fun SessionCard(
     session: ReadingSessionEntity,
     showDate: Boolean,
+    childMode: Boolean,
     onClick: () -> Unit
 ) {
     Surface(
@@ -522,11 +593,19 @@ private fun SessionCard(
                     text = session.title,
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.SemiBold,
-                    color = if (session.parentChecked) Success else TextMain,
+                    color = if (!childMode && session.parentChecked) Success else TextMain,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f)
                 )
+                if (childMode) {
+                    Spacer(Modifier.width(8.dp))
+                    if (session.parentChecked) {
+                        DonePill(text = "확인 완료")
+                    } else {
+                        WaitingPill(text = "확인 대기")
+                    }
+                }
             }
             Spacer(Modifier.height(5.dp))
             Text(
@@ -535,12 +614,45 @@ private fun SessionCard(
                     append(formatDuration(session.durationSec))
                     val photos = session.photoPaths.size
                     if (photos > 0) append(" · 사진 ${photos}장")
-                    append(" · ")
-                    append(if (session.parentChecked) "칭찬 완료" else "부모 확인 대기중")
+                    if (!childMode) {
+                        append(" · ")
+                        append(if (session.parentChecked) "칭찬 완료" else "부모 확인 대기중")
+                    }
                 },
                 style = MaterialTheme.typography.labelSmall,
-                color = if (session.parentChecked) Success else TextSub
+                color = if (!childMode && session.parentChecked) Success else TextSub
             )
+
+            // 아이 모드: 부모님이 보낸 스티커와 한 줄 메모를 그대로 보여 준다.
+            if (childMode && session.parentChecked) {
+                Spacer(Modifier.height(9.dp))
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = SuccessSoft
+                ) {
+                    Column(Modifier.padding(horizontal = 11.dp, vertical = 8.dp)) {
+                        val sticker = session.effectiveSticker
+                        Text(
+                            text = if (sticker == StickerType.NONE) {
+                                "⭐ 부모님이 확인했어요"
+                            } else {
+                                "${sticker.emoji} ${sticker.label}"
+                            },
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = Success
+                        )
+                        if (!session.parentNote.isNullOrBlank()) {
+                            Spacer(Modifier.height(3.dp))
+                            Text(
+                                text = "\"${session.parentNote}\"",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = TextMain
+                            )
+                        }
+                    }
+                }
+            }
         }
     }
 }

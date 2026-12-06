@@ -3,6 +3,7 @@ package com.syntaxerror.readingstamp.data.local
 import androidx.room.TypeConverter
 import com.syntaxerror.readingstamp.data.model.ReadingCategory
 import com.syntaxerror.readingstamp.data.model.StickerType
+import com.syntaxerror.readingstamp.data.model.SyncState
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 
@@ -38,4 +39,10 @@ class Converters {
     @TypeConverter
     fun toSticker(value: String?): StickerType =
         value?.let { runCatching { StickerType.valueOf(it) }.getOrNull() } ?: StickerType.NONE
+
+    @TypeConverter
+    fun fromSyncState(value: SyncState?): String = (value ?: SyncState.NONE).name
+
+    @TypeConverter
+    fun toSyncState(value: String?): SyncState = SyncState.fromStorage(value)
 }
