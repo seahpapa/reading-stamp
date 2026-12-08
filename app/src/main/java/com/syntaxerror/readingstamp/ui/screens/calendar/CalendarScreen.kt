@@ -64,7 +64,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.syntaxerror.readingstamp.ReadingStampApp
-import com.syntaxerror.readingstamp.data.local.ReadingSessionEntity
+import com.syntaxerror.readingstamp.data.model.ReadingSession
 import com.syntaxerror.readingstamp.data.model.TitleComparison
 import com.syntaxerror.readingstamp.data.model.ReviewLoop
 import com.syntaxerror.readingstamp.data.model.StickerType
@@ -101,7 +101,7 @@ fun CalendarScreen(
     viewModel: CalendarViewModel,
     snackbarHostState: SnackbarHostState,
     childMode: Boolean = false,
-    onOpenDetail: (Long) -> Unit
+    onOpenDetail: (String) -> Unit
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
@@ -128,7 +128,7 @@ fun CalendarScreen(
         onDispose { player.pause() }
     }
 
-    val playSession: (ReadingSessionEntity) -> Unit = { session ->
+    val playSession: (ReadingSession) -> Unit = { session ->
         val file = app.files.resolveAudio(session.audioPath)
         if (file == null) {
             scope.launch { snackbarHostState.showSnackbar("녹음 파일을 찾을 수 없어요.") }
@@ -154,7 +154,7 @@ fun CalendarScreen(
                 }
                 inMonth && matches
             }
-            .sortedWith(compareByDescending<ReadingSessionEntity> { it.date }.thenByDescending { it.createdAt })
+            .sortedWith(compareByDescending<ReadingSession> { it.date }.thenByDescending { it.createdAt })
     }
     val visibleRecords = if (showAllMonth) monthRecords else state.selectedSessions
 
@@ -573,7 +573,7 @@ private fun FilterRow(
 
 @Composable
 private fun SessionCard(
-    session: ReadingSessionEntity,
+    session: ReadingSession,
     showDate: Boolean,
     childMode: Boolean,
     onClick: () -> Unit
@@ -690,7 +690,7 @@ private fun GrowthCompareCard(
     currentPath: String?,
     isPlaying: Boolean,
     onSelect: (Int) -> Unit,
-    onPlay: (ReadingSessionEntity) -> Unit
+    onPlay: (ReadingSession) -> Unit
 ) {
     SectionCard(
         color = CompareBg,
@@ -761,12 +761,12 @@ private fun GrowthCompareCard(
 @Composable
 private fun CompareButton(
     label: String,
-    session: ReadingSessionEntity,
+    session: ReadingSession,
     currentPath: String?,
     isPlaying: Boolean,
     filled: Boolean,
     modifier: Modifier = Modifier,
-    onPlay: (ReadingSessionEntity) -> Unit
+    onPlay: (ReadingSession) -> Unit
 ) {
     val playingThis = isPlaying && currentPath != null &&
         session.audioPath != null && currentPath.endsWith("/${session.audioPath}")

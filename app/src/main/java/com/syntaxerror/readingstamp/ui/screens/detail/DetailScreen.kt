@@ -38,7 +38,6 @@ import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.MoreVert
-import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Share
@@ -66,6 +65,8 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -86,36 +87,42 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.syntaxerror.readingstamp.R
 import com.syntaxerror.readingstamp.ReadingStampApp
-import com.syntaxerror.readingstamp.data.local.ReadingSessionEntity
+import com.syntaxerror.readingstamp.data.model.ReadingSession
+import com.syntaxerror.readingstamp.data.model.ReviewLoop
 import com.syntaxerror.readingstamp.data.model.StickerType
 import com.syntaxerror.readingstamp.data.model.toLocalDateOrNull
 import com.syntaxerror.readingstamp.media.AudioPlayerManager
-import com.syntaxerror.readingstamp.media.AudioRecorderManager
-import com.syntaxerror.readingstamp.media.RecordedAudio
-import com.syntaxerror.readingstamp.ui.components.AudioScrubber
+import com.syntaxerror.readingstamp.media.OcrPostProcessor
+import com.syntaxerror.readingstamp.media.recording.RecordingPhase
+import com.syntaxerror.readingstamp.media.recording.RecordingUiState
+import com.syntaxerror.readingstamp.media.recording.TakePurpose
 import com.syntaxerror.readingstamp.ui.components.EmptyState
-import com.syntaxerror.readingstamp.ui.components.ParentQuizDialog
 import com.syntaxerror.readingstamp.ui.components.PhotoImage
+import com.syntaxerror.readingstamp.ui.components.RecordingElsewhereNotice
+import com.syntaxerror.readingstamp.ui.components.RecordingPanel
 import com.syntaxerror.readingstamp.ui.components.SectionCard
 import com.syntaxerror.readingstamp.ui.components.SectionTitle
 import com.syntaxerror.readingstamp.ui.components.StarRatingDisplay
 import com.syntaxerror.readingstamp.ui.components.StickerPicker
 import com.syntaxerror.readingstamp.ui.components.formatTimer
-import com.syntaxerror.readingstamp.ui.components.Waveform
 import com.syntaxerror.readingstamp.ui.theme.Blue
 import com.syntaxerror.readingstamp.ui.theme.BlueSoft
 import com.syntaxerror.readingstamp.ui.theme.BlueSoftStrong
 import com.syntaxerror.readingstamp.ui.theme.CardBorder
 import com.syntaxerror.readingstamp.ui.theme.CardWhite
-import com.syntaxerror.readingstamp.ui.theme.Coral
 import com.syntaxerror.readingstamp.ui.theme.PhotoPlaceholder
 import com.syntaxerror.readingstamp.ui.theme.Success
 import com.syntaxerror.readingstamp.ui.theme.SuccessBorder
 import com.syntaxerror.readingstamp.ui.theme.SuccessSoft
 import com.syntaxerror.readingstamp.ui.theme.TextMain
 import com.syntaxerror.readingstamp.ui.theme.TextSub
+import com.syntaxerror.readingstamp.ui.words.TappableWords
+import com.syntaxerror.readingstamp.ui.words.WordSheet
+import com.syntaxerror.readingstamp.ui.words.WordSheetState
+import com.syntaxerror.readingstamp.ui.words.rememberWordSheetState
+import com.syntaxerror.readingstamp.ui.words.rememberWordSpeaker
 import com.syntaxerror.readingstamp.util.ShareHelper
-import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import java.io.File
 
 @Composable
@@ -128,7 +135,6 @@ fun DetailScreen(
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val app = context.applicationContext as ReadingStampApp
-    val appSettings by app.settings.settings.collectAsStateWithLifecycle()
     val player = viewModel.player
     val isPlaying by player.isPlaying.collectAsStateWithLifecycle()
     val currentPath by player.currentPath.collectAsStateWithLifecycle()
@@ -137,18 +143,23 @@ fun DetailScreen(
 
     var speed by remember { mutableFloatStateOf(1.0f) }
     var showDeleteConfirm by remember { mutableStateOf(false) }
-    var showParentQuiz by remember { mutableStateOf(false) }
     var showExtracted by remember { mutableStateOf(false) }
     var showMenu by remember { mutableStateOf(false) }
-    var showReRecord by remember { mutableStateOf(false) }
 
-    DisposableEffect(player) {
-        onDispose { player.pause() }
-    }
+    // 공유는 녹음을 .m4a로 담는 동안 잠깐 걸린다. 그동안 다시 누르면 무시한다(공유 폴더를 비우고 다시 만들므로).
+    // 공유 단추가 목록 밖으로 밀려나도 준비가 끊기지 않게 화면 맨 위에 둔다.
+    val shareScope = rememberCoroutineScope()
+    var sharing by remember { mutableStateOf(false) }
 
-    // 재녹음 중에는 기존 녹음 재생을 멈춘다(스피커 소리가 마이크에 들어가지 않게).
-    LaunchedEffect(showReRecord) {
-        if (showReRecord) player.pause()
+    // '사진에서 읽은 본문'의 단어를 누르면 여는 단어 창과 그 발음(설정의 원어민 목소리·속도).
+    val wordSheet = rememberWordSheetState(app.wordHistory)
+    val speakWord = rememberWordSpeaker(app.settings)
+
+    DisposableEffect(player, viewModel.previewPlayer) {
+        onDispose {
+            player.pause()
+            viewModel.previewPlayer.stop()
+        }
     }
 
     LaunchedEffect(state.message) {
@@ -156,6 +167,20 @@ fun DetailScreen(
             snackbarHostState.showSnackbar(it)
             viewModel.consumeMessage()
         }
+    }
+
+    // ---------------------------------------------------------------- 다시 녹음(아이 화면)
+    val recording by viewModel.recording.collectAsStateWithLifecycle()
+    val rerecord = rememberRerecordState(
+        viewModel = viewModel,
+        recording = recording,
+        sessionId = viewModel.sessionId,
+        snackbarHostState = snackbarHostState
+    )
+
+    // 다시 녹음하는 동안은 기존 녹음 재생을 멈춘다(스피커 소리가 마이크에 들어가지 않게).
+    LaunchedEffect(rerecord.ownsRecording, recording.phase) {
+        if (rerecord.ownsRecording && recording.phase == RecordingPhase.RECORDING) player.pause()
     }
 
     val session = state.session
@@ -177,7 +202,8 @@ fun DetailScreen(
                 color = TextMain,
                 modifier = Modifier.weight(1f)
             )
-            if (session != null) {
+            // 아이 화면에서는 확인 전 기록만 지울 수 있어(설계 6.9) 그때만 메뉴를 보인다. 부모 화면에서는 늘 보인다.
+            if (session != null && (!childMode || ReviewLoop.canChildDelete(session))) {
                 Box {
                     IconButton(onClick = { showMenu = true }) {
                         Icon(Icons.Rounded.MoreVert, contentDescription = "더보기", tint = TextSub)
@@ -194,11 +220,7 @@ fun DetailScreen(
                             },
                             onClick = {
                                 showMenu = false
-                                if (appSettings.parentLockEnabled) {
-                                    showParentQuiz = true
-                                } else {
-                                    showDeleteConfirm = true
-                                }
+                                showDeleteConfirm = true
                             }
                         )
                     }
@@ -213,7 +235,9 @@ fun DetailScreen(
                 }
             } else {
                 Column(
-                    modifier = Modifier.fillMaxSize(),
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(horizontal = Dimens.screenPadding),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center
                 ) {
@@ -222,6 +246,16 @@ fun DetailScreen(
                         title = "기록을 찾을 수 없어요",
                         description = "이미 삭제된 기록일 수 있어요."
                     )
+                    // 이 기록에 다시 녹음하던 것이 남아 있으면 마저 끝내거나 버릴 수 있게 한다. 저장하면 오늘 새 기록이 된다.
+                    if (childMode && rerecord.ownsRecording) {
+                        RerecordCard(
+                            rerecord = rerecord,
+                            player = viewModel.previewPlayer,
+                            saving = state.isSaving,
+                            savesAsNewRecord = true
+                        )
+                        Spacer(Modifier.height(12.dp))
+                    }
                     Button(onClick = onBack) { Text("캘린더로 돌아가기") }
                 }
             }
@@ -406,10 +440,30 @@ fun DetailScreen(
             if (childMode) {
                 item { ChildConfirmCard(session = session) }
                 item {
-                    ReRecordCard(
-                        enabled = !state.isSaving,
-                        onClick = { showReRecord = true }
-                    )
+                    when {
+                        // 이 기록에 다시 녹음하는 중이면(확인된 뒤라도) 마저 끝내거나 버릴 수 있다. 그 사이 확인된 기록이면
+                        // 저장하면 오늘 새 기록이 되고, [다시 녹음]은 달지 않는다.
+                        rerecord.ownsRecording -> RerecordCard(
+                            rerecord = rerecord,
+                            player = viewModel.previewPlayer,
+                            saving = state.isSaving,
+                            savesAsNewRecord = !ReviewLoop.canRerecord(session)
+                        )
+
+                        !ReviewLoop.canRerecord(session) -> ReRecordLockedCard()
+                        rerecord.otherRecording -> SectionCard {
+                            SectionTitle(title = "녹음 다시 올리기")
+                            Spacer(Modifier.height(10.dp))
+                            RecordingElsewhereNotice(text = "다른 녹음이 진행 중이에요. 그 녹음을 마친 뒤에 다시 올릴 수 있어요.")
+                        }
+
+                        else -> RerecordCard(
+                            rerecord = rerecord,
+                            player = viewModel.previewPlayer,
+                            saving = state.isSaving,
+                            savesAsNewRecord = false
+                        )
+                    }
                 }
             } else {
             item {
@@ -542,11 +596,7 @@ fun DetailScreen(
                             Spacer(Modifier.height(8.dp))
                             HorizontalDivider(color = CardBorder)
                             Spacer(Modifier.height(10.dp))
-                            Text(
-                                text = session.extractedText.orEmpty(),
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = TextMain
-                            )
+                            ReadTextWords(text = session.extractedText.orEmpty(), wordSheet = wordSheet)
                         }
                     }
                 }
@@ -556,12 +606,25 @@ fun DetailScreen(
                 Column {
                     Surface(
                         onClick = {
-                            ShareHelper.shareSession(
-                                context = context,
-                                session = session,
-                                files = app.files,
-                                chooserTitle = context.getString(R.string.share_chooser_title)
-                            )
+                            if (!sharing) {
+                                sharing = true
+                                shareScope.launch {
+                                    try {
+                                        val recordingDropped = ShareHelper.shareSession(
+                                            context = context,
+                                            session = session,
+                                            files = app.files,
+                                            chooserTitle = context.getString(R.string.share_chooser_title)
+                                        )
+                                        // 녹음 없이 사진·글만 간다. 공유 창 위에서도 보이게 토스트로 알린다.
+                                        if (recordingDropped) {
+                                            Toast.makeText(context, "녹음을 붙이지 못했어요", Toast.LENGTH_SHORT).show()
+                                        }
+                                    } finally {
+                                        sharing = false
+                                    }
+                                }
+                            }
                         },
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(14.dp),
@@ -575,12 +638,20 @@ fun DetailScreen(
                             horizontalArrangement = Arrangement.Center,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Icon(
-                                Icons.Rounded.Share,
-                                contentDescription = null,
-                                tint = Color.White,
-                                modifier = Modifier.size(19.dp)
-                            )
+                            if (sharing) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(19.dp),
+                                    strokeWidth = 2.dp,
+                                    color = Color.White
+                                )
+                            } else {
+                                Icon(
+                                    Icons.Rounded.Share,
+                                    contentDescription = null,
+                                    tint = Color.White,
+                                    modifier = Modifier.size(19.dp)
+                                )
+                            }
                             Spacer(Modifier.width(7.dp))
                             Text(
                                 text = "카톡 · 문자로 녹음 공유하기",
@@ -591,8 +662,16 @@ fun DetailScreen(
                         }
                     }
                     Spacer(Modifier.height(8.dp))
+                    // 공유에는 녹음·사진·요약 글이 함께 간다(추가 설계 5.1).
                     Text(
-                        text = "공유에는 녹음 파일과 책 제목·시간 요약만 담겨요. 촬영한 교재 사진은 공유되지 않아요.",
+                        text = "사진은 가족끼리만 보내 주세요.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = TextSub,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Text(
+                        text = "녹음이 길면 문자로는 안 갈 수 있어요. 카톡으로 보내 주세요.",
                         style = MaterialTheme.typography.labelSmall,
                         color = TextSub,
                         textAlign = TextAlign.Center,
@@ -603,20 +682,14 @@ fun DetailScreen(
         }
     }
 
-    if (showReRecord) {
-        ReRecordDialog(
-            recorder = viewModel.recorder,
-            previewPlayer = viewModel.previewPlayer,
-            onDismiss = { showReRecord = false },
-            onMessage = { text ->
-                Toast.makeText(context, text, Toast.LENGTH_SHORT).show()
-            },
-            onSave = { file, durationSec ->
-                showReRecord = false
-                viewModel.commitRecording(file, durationSec)
-            }
-        )
-    }
+    // 발음을 들려줄 때는 녹음 재생을 멈춘다(두 소리가 겹치지 않게).
+    WordSheet(
+        state = wordSheet,
+        onSpeak = { word ->
+            player.pause()
+            speakWord(word)
+        }
+    )
 
     if (showDeleteConfirm) {
         AlertDialog(
@@ -628,35 +701,14 @@ fun DetailScreen(
                     onClick = {
                         showDeleteConfirm = false
                         player.stop()
-                        viewModel.deleteSession { filesRemoved ->
-                            if (!filesRemoved) {
-                                // 기록은 지워졌지만 파일 일부가 남았다는 사실을 화면이 닫힌 뒤에도 알 수 있게 한다.
-                                Toast.makeText(
-                                    context,
-                                    "기록은 지웠지만 녹음·사진 파일 일부를 지우지 못했어요. 다음 정리 때 다시 시도해요.",
-                                    Toast.LENGTH_LONG
-                                ).show()
-                            }
-                            onBack()
-                        }
+                        // 아이 화면(childMode)에는 확인 전 기록에만 메뉴가 있다. 저장소도 아이의 확인된 기록 지우기는 거절한다.
+                        viewModel.deleteSession(byParent = !childMode) { onBack() }
                     }
                 ) { Text("지우기") }
             },
             dismissButton = {
                 TextButton(onClick = { showDeleteConfirm = false }) { Text("취소") }
             }
-        )
-    }
-
-    if (showParentQuiz) {
-        ParentQuizDialog(
-            onDismiss = { showParentQuiz = false },
-            onSuccess = {
-                showParentQuiz = false
-                showDeleteConfirm = true
-            },
-            title = "부모님 확인이 필요해요",
-            message = "기록을 지우려면 곱셈 문제를 풀어 주세요."
         )
     }
 }
@@ -763,7 +815,7 @@ private fun SpeedButton(
             }
         }
         DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-            listOf(0.8f, 1.0f, 1.2f).forEach { option ->
+            listOf(0.75f, 1.0f, 1.25f).forEach { option ->
                 DropdownMenuItem(
                     text = {
                         Text(
@@ -875,11 +927,41 @@ private fun formatDotDate(date: String): String {
     )
 }
 
+// ------------------------------------------------------------------ 읽은 글
+
+/**
+ * '사진에서 읽은 본문'. 줄마다(1.3부터는 한 줄에 한 문장, 1.2 기록은 한 줄에 한 문단) 단어를 누를 수 있게 보이고, 누르면
+ * 단어 창이 뜬다(추가 설계 5.4). 줄을 다시 문장으로 나눠([OcrPostProcessor.splitSentences]) [이 문장 번역 보기]가 그 단어가
+ * 나온 문장만 번역하게 한다.
+ */
+@Composable
+private fun ReadTextWords(text: String, wordSheet: WordSheetState) {
+    val paragraphs = remember(text) {
+        text.lines().map(String::trim).filter(String::isNotEmpty).map(OcrPostProcessor::splitSentences)
+    }
+    Text(
+        text = "단어를 누르면 발음과 뜻을 볼 수 있어요.",
+        style = MaterialTheme.typography.labelSmall,
+        color = TextSub
+    )
+    Spacer(Modifier.height(8.dp))
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        paragraphs.forEach { sentences ->
+            TappableWords(
+                sentences = sentences,
+                onWord = wordSheet::open,
+                style = MaterialTheme.typography.bodyLarge,
+                color = TextMain
+            )
+        }
+    }
+}
+
 // ------------------------------------------------------------------ 아이 모드
 
 /** 아이 모드 상세: 부모님이 남긴 확인 도장·스티커·메모를 보여 준다(수정 불가). */
 @Composable
-private fun ChildConfirmCard(session: ReadingSessionEntity) {
+private fun ChildConfirmCard(session: ReadingSession) {
     val sticker = session.effectiveSticker
     SectionCard(
         color = if (session.parentChecked) SuccessSoft else CardWhite,
@@ -926,235 +1008,130 @@ private fun ChildConfirmCard(session: ReadingSessionEntity) {
     }
 }
 
-/** 아이가 자기 녹음을 다시 올릴 수 있는 카드. 다시 올리면 부모 확인이 리셋된다. */
+/** 확인된 기록에는 다시 올리는 카드 대신 안내를 보인다. 확인된 뒤에는 새 기록으로 녹음한다(설계 6.9). */
 @Composable
-private fun ReRecordCard(enabled: Boolean, onClick: () -> Unit) {
+private fun ReRecordLockedCard() {
     SectionCard {
-        SectionTitle(
-            title = "내 녹음",
-            subtitle = "부모님 확인과 상관없이 언제든 다시 들을 수 있어요"
-        )
-        Spacer(Modifier.height(12.dp))
-        Surface(
-            onClick = onClick,
-            enabled = enabled,
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(Dimens.buttonCorner),
-            color = BlueSoft
-        ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = Dimens.touchMin)
-                    .padding(horizontal = 14.dp, vertical = 12.dp),
-                horizontalArrangement = Arrangement.Center,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Icon(
-                    Icons.Rounded.Mic,
-                    contentDescription = null,
-                    tint = Blue,
-                    modifier = Modifier.size(Dimens.iconMd)
-                )
-                Spacer(Modifier.width(6.dp))
-                Text(
-                    text = "녹음 다시 올리기",
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.SemiBold,
-                    color = Blue
-                )
-            }
-        }
-        Spacer(Modifier.height(6.dp))
         Text(
-            text = "다시 올리면 부모님 확인이 처음부터 다시 시작돼요.",
-            style = MaterialTheme.typography.labelSmall,
+            text = "확인된 기록은 새 기록으로 녹음해요",
+            style = MaterialTheme.typography.bodyMedium,
             color = TextSub
         )
     }
 }
 
-/** 아이 모드 재녹음 다이얼로그: 녹음·일시정지·미리듣기 후 기존 녹음을 교체한다. */
+// 마이크 권한을 받은 뒤 할 일.
+private const val MIC_START = "start"
+private const val MIC_RETAKE = "retake"
+
+/** 상세 화면의 '녹음 다시 올리기' 판에 필요한 상태와 동작. */
+private class RerecordState(
+    /** 판에 그릴 상태. */
+    val panelState: RecordingUiState,
+    /** 허브가 이 기록의 다시 녹음을 쥐고 있다(녹음 중·일시정지·미리 듣기). */
+    val ownsRecording: Boolean,
+    /** 다른 녹음(오늘 읽기나 다른 기록)이 진행 중이다. */
+    val otherRecording: Boolean,
+    val onStart: () -> Unit,
+    val onPause: () -> Unit,
+    val onResume: () -> Unit,
+    val onStop: () -> Unit,
+    val onSave: () -> Unit,
+    val onRetake: () -> Unit,
+    val onDiscard: () -> Unit
+)
+
+/** 녹음 상태에서 이 기록의 다시 녹음 판을 만든다. 시작·다시 녹음은 마이크 권한을 먼저 받는다. */
 @Composable
-private fun ReRecordDialog(
-    recorder: AudioRecorderManager,
-    previewPlayer: AudioPlayerManager,
-    onDismiss: () -> Unit,
-    onMessage: (String) -> Unit,
-    onSave: (File, Int) -> Unit
-) {
+private fun rememberRerecordState(
+    viewModel: DetailViewModel,
+    recording: RecordingUiState,
+    sessionId: String,
+    snackbarHostState: SnackbarHostState
+): RerecordState {
     val context = LocalContext.current
     val app = context.applicationContext as ReadingStampApp
-    val recorderState by recorder.state.collectAsStateWithLifecycle()
-    val elapsedSec by recorder.elapsedSec.collectAsStateWithLifecycle()
-    val previewPlaying by previewPlayer.isPlaying.collectAsStateWithLifecycle()
-    var recorded by remember { mutableStateOf<RecordedAudio?>(null) }
-    var wave by remember { mutableStateOf(List(24) { 0.08f }) }
+    val scope = rememberCoroutineScope()
 
-    DisposableEffect(recorder, previewPlayer) {
-        onDispose {
-            recorder.cancel()
-            previewPlayer.stop()
-            recorded?.file?.delete()
-        }
+    // 권한 창에 다녀오는 사이 화면이 다시 만들어져도 무엇을 하려 했는지 남긴다.
+    var micAction by rememberSaveable { mutableStateOf<String?>(null) }
+    val runMicAction: (String) -> Unit = { action ->
+        if (action == MIC_RETAKE) viewModel.retakeRerecord() else viewModel.startRerecord()
     }
-
-    LaunchedEffect(recorderState) {
-        if (recorderState == AudioRecorderManager.State.IDLE) return@LaunchedEffect
-        while (true) {
-            wave = wave.drop(1) + recorder.amplitude.value.coerceAtLeast(0.05f)
-            delay(90)
-        }
-    }
-
-    val startRecording: () -> Unit = {
-        previewPlayer.stop()
-        recorded?.file?.delete()
-        recorded = null
-        if (!recorder.start(app.files.newAudioFile())) {
-            onMessage("녹음을 시작하지 못했어요. 마이크를 확인해 주세요.")
-        }
-    }
-
     val micPermissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { granted ->
-        if (granted) startRecording() else onMessage("마이크 권한을 허용해야 녹음할 수 있어요.")
+        val action = micAction
+        micAction = null
+        if (!granted) {
+            scope.launch { snackbarHostState.showSnackbar("마이크 권한을 허용해야 녹음할 수 있어요.") }
+        } else if (action != null) {
+            runMicAction(action)
+        }
     }
-
-    val requestStart: () -> Unit = {
+    val withMic: (String) -> Unit = { action ->
         val granted = ContextCompat.checkSelfPermission(
             context,
             Manifest.permission.RECORD_AUDIO
         ) == PackageManager.PERMISSION_GRANTED
         if (granted) {
-            startRecording()
+            runMicAction(action)
         } else {
+            micAction = action
             micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
         }
     }
 
-    val close: () -> Unit = {
-        recorder.cancel()
-        previewPlayer.stop()
-        recorded?.file?.delete()
-        recorded = null
-        onDismiss()
-    }
-
-    AlertDialog(
-        onDismissRequest = close,
-        title = { Text("녹음 다시 올리기") },
-        text = {
-            Column(Modifier.fillMaxWidth()) {
-                Text(
-                    text = formatTimer(recorded?.durationSec ?: elapsedSec),
-                    style = MaterialTheme.typography.headlineMedium,
-                    color = TextMain,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                Spacer(Modifier.height(10.dp))
-                Waveform(
-                    amplitudes = wave,
-                    modifier = Modifier.fillMaxWidth(),
-                    height = 40.dp,
-                    barColor = Blue
-                )
-                Spacer(Modifier.height(14.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceEvenly,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    TextButton(
-                        onClick = requestStart,
-                        enabled = recorderState == AudioRecorderManager.State.IDLE
-                    ) {
-                        Text(if (recorded == null) "녹음 시작" else "다시 녹음", color = Blue)
-                    }
-                    Button(
-                        onClick = {
-                            val result = recorder.stop()
-                            if (result != null) {
-                                recorded = result
-                            } else {
-                                onMessage("녹음이 너무 짧아요. 다시 녹음해 주세요.")
-                            }
-                        },
-                        enabled = recorderState != AudioRecorderManager.State.IDLE,
-                        shape = RoundedCornerShape(50),
-                        colors = ButtonDefaults.buttonColors(containerColor = Coral)
-                    ) {
-                        Text("정지")
-                    }
-                    TextButton(
-                        onClick = {
-                            if (recorderState == AudioRecorderManager.State.PAUSED) {
-                                recorder.resume()
-                            } else {
-                                recorder.pause()
-                            }
-                        },
-                        enabled = recorderState != AudioRecorderManager.State.IDLE
-                    ) {
-                        Text(
-                            if (recorderState == AudioRecorderManager.State.PAUSED) "이어녹음" else "일시정지",
-                            color = TextMain
-                        )
-                    }
-                }
-                recorded?.let { result ->
-                    Spacer(Modifier.height(8.dp))
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Surface(
-                            onClick = { previewPlayer.toggle(result.file) },
-                            modifier = Modifier.size(40.dp),
-                            shape = CircleShape,
-                            color = Blue
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(
-                                    imageVector = if (previewPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                                    contentDescription = if (previewPlaying) "미리듣기 일시정지" else "미리듣기",
-                                    tint = Color.White,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                            }
-                        }
-                        Spacer(Modifier.width(8.dp))
-                        Box(Modifier.weight(1f)) {
-                            AudioScrubber(player = previewPlayer, file = result.file)
-                        }
-                    }
-                }
-                Spacer(Modifier.height(8.dp))
-                Text(
-                    text = "저장하면 부모님 확인이 다시 '대기'로 바뀌어요.",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = TextSub
-                )
-            }
-        },
-        confirmButton = {
-            Button(
-                onClick = {
-                    val result = recorded
-                    if (result != null) {
-                        // 다이얼로그가 닫히면서 파일을 지우지 않도록 먼저 비운다.
-                        recorded = null
-                        onSave(result.file, result.durationSec)
-                    }
-                },
-                enabled = recorded != null,
-                shape = RoundedCornerShape(12.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = Blue)
-            ) {
-                Text("이 녹음으로 바꾸기")
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = close) { Text("취소") }
-        }
+    val thisTake = recording.phase != RecordingPhase.IDLE &&
+        recording.purpose == TakePurpose.RERECORD && recording.sessionId == sessionId
+    return RerecordState(
+        // 다른 녹음이 진행 중이면 판 대신 안내를 보이므로, 판에는 이 기록의 녹음이나 녹음 전 상태만 그린다.
+        panelState = if (thisTake || recording.phase == RecordingPhase.IDLE) recording else RecordingUiState(),
+        ownsRecording = thisTake,
+        otherRecording = recording.phase != RecordingPhase.IDLE && !thisTake,
+        onStart = { withMic(MIC_START) },
+        onPause = app.recorder::pause,
+        onResume = app.recorder::resume,
+        onStop = app.recorder::stop,
+        onSave = viewModel::saveRerecord,
+        onRetake = { withMic(MIC_RETAKE) },
+        onDiscard = viewModel::discardRerecord
     )
+}
+
+/**
+ * 아이가 자기 녹음을 다시 올리는 카드. 부모님이 확인하기 전에만 새로 시작할 수 있고, 저장하면 새 판이 된다.
+ * [savesAsNewRecord]면 다시 녹음하는 사이 그 기록이 확인됐거나 지워졌다. 저장하면 오늘 새 기록이 되고(녹음은 버리지 않는다),
+ * 이 기록에 또 녹음하는 [다시 녹음]은 달지 않는다(저장·버리기만).
+ */
+@Composable
+private fun RerecordCard(
+    rerecord: RerecordState,
+    player: AudioPlayerManager,
+    saving: Boolean,
+    savesAsNewRecord: Boolean
+) {
+    SectionCard {
+        SectionTitle(
+            title = "녹음 다시 올리기",
+            subtitle = if (savesAsNewRecord) {
+                "부모님이 확인했거나 지운 기록이에요. 저장하면 오늘 새 기록으로 저장돼요."
+            } else {
+                "부모님이 확인하기 전에만 다시 올릴 수 있어요. 저장하면 새 녹음이 부모님 확인을 기다려요."
+            }
+        )
+        Spacer(Modifier.height(12.dp))
+        RecordingPanel(
+            state = rerecord.panelState,
+            onStart = rerecord.onStart,
+            onPause = rerecord.onPause,
+            onResume = rerecord.onResume,
+            onStop = rerecord.onStop,
+            onSave = rerecord.onSave,
+            onRetake = rerecord.onRetake.takeUnless { savesAsNewRecord },
+            onDiscard = rerecord.onDiscard,
+            player = player,
+            saving = saving
+        )
+    }
 }

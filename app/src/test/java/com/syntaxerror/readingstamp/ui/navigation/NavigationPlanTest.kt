@@ -41,7 +41,15 @@ class NavigationPlanTest {
     }
 
     @Test
+    fun `word search is a child screen only and not a tab`() {
+        assertTrue(NavigationPlan.showsWordSearch(UserRole.CHILD))
+        assertFalse(NavigationPlan.showsWordSearch(UserRole.PARENT))
+        // 아이 홈의 '단어 찾기' 입구로만 연다.
+        assertFalse(UserRole.entries.any { role -> NavigationPlan.tabsFor(role).any { it.route == NavigationPlan.WORDS } })
+    }
+
+    @Test
     fun `detail route carries the session id`() {
-        assertEquals("detail/42", NavigationPlan.detail(42L))
+        assertEquals("detail/abc-1", NavigationPlan.detail("abc-1"))
     }
 }

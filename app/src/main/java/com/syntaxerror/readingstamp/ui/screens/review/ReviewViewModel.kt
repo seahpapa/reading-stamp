@@ -4,7 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
-import com.syntaxerror.readingstamp.data.local.ReadingSessionEntity
+import com.syntaxerror.readingstamp.data.model.ReadingSession
 import com.syntaxerror.readingstamp.data.model.ReviewLoop
 import com.syntaxerror.readingstamp.data.repository.ReadingRepository
 import com.syntaxerror.readingstamp.data.repository.SettingsRepository
@@ -21,10 +21,11 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 data class ReviewUiState(
-    val profileId: Long = 0L,
+    /** 지금 아이. 아직 정해지지 않았으면 null. */
+    val childId: String? = null,
     val profileName: String = "우리 아이",
-    val pending: List<ReadingSessionEntity> = emptyList(),
-    val recent: List<ReadingSessionEntity> = emptyList(),
+    val pending: List<ReadingSession> = emptyList(),
+    val recent: List<ReadingSession> = emptyList(),
     val isLoading: Boolean = true
 ) {
     val pendingCount: Int get() = pending.size
@@ -44,23 +45,23 @@ class ReviewViewModel(
         viewModelScope.launch {
             combine(
                 settingsRepository.settings,
-                repository.observeProfiles()
-            ) { settings, profiles -> settings to profiles }
-                .collect { (settings, profiles) ->
-                    val active = profiles.firstOrNull { it.id == settings.activeProfileId }
-                        ?: profiles.firstOrNull()
+                repository.observeChildren()
+            ) { settings, children -> settings to children }
+                .collect { (settings, children) ->
+                    val active = children.firstOrNull { it.id == settings.activeChildId }
+                        ?: children.firstOrNull()
                         ?: return@collect
-                    _uiState.update { it.copy(profileId = active.id, profileName = active.name) }
+                    _uiState.update { it.copy(childId = active.id, profileName = active.name) }
                 }
         }
 
         viewModelScope.launch {
             _uiState
-                .map { it.profileId }
+                .map { it.childId }
                 .distinctUntilChanged()
-                .flatMapLatest { profileId ->
-                    if (profileId == 0L) flowOf(emptyList())
-                    else repository.observeSessions(profileId)
+                .flatMapLatest { childId ->
+                    if (childId == null) flowOf(emptyList())
+                    else repository.observeSessions(childId)
                 }
                 .collect { sessions ->
                     _uiState.update {

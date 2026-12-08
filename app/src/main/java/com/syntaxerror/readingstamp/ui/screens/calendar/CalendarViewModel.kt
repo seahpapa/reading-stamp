@@ -5,8 +5,8 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
-import com.syntaxerror.readingstamp.data.local.ReadingSessionEntity
 import com.syntaxerror.readingstamp.data.model.ReadingCategory
+import com.syntaxerror.readingstamp.data.model.ReadingSession
 import com.syntaxerror.readingstamp.data.model.TitleComparison
 import com.syntaxerror.readingstamp.data.model.toDbDate
 import com.syntaxerror.readingstamp.data.model.toLocalDateOrNull
@@ -45,15 +45,16 @@ enum class CalendarFilter(val label: String) {
 }
 
 data class CalendarUiState(
-    val profileId: Long = 0L,
+    /** 지금 아이. 아직 정해지지 않았으면 null. */
+    val childId: String? = null,
     val profileName: String = "우리 아이",
     val month: YearMonth = YearMonth.now(),
     val selectedDate: String = LocalDate.now().toDbDate(),
     val filter: CalendarFilter = CalendarFilter.ALL,
-    val allSessions: List<ReadingSessionEntity> = emptyList(),
-    val pendingSessions: List<ReadingSessionEntity> = emptyList(),
+    val allSessions: List<ReadingSession> = emptyList(),
+    val pendingSessions: List<ReadingSession> = emptyList(),
     val monthDayCounts: Map<Int, Int> = emptyMap(),
-    val selectedSessions: List<ReadingSessionEntity> = emptyList(),
+    val selectedSessions: List<ReadingSession> = emptyList(),
     val comparisons: List<TitleComparison> = emptyList()
 ) {
     val pendingCount: Int get() = pendingSessions.size
@@ -76,23 +77,23 @@ class CalendarViewModel(
         viewModelScope.launch {
             combine(
                 settingsRepository.settings,
-                repository.observeProfiles()
-            ) { settings, profiles -> settings to profiles }
-                .collect { (settings, profiles) ->
-                    val active = profiles.firstOrNull { it.id == settings.activeProfileId }
-                        ?: profiles.firstOrNull()
+                repository.observeChildren()
+            ) { settings, children -> settings to children }
+                .collect { (settings, children) ->
+                    val active = children.firstOrNull { it.id == settings.activeChildId }
+                        ?: children.firstOrNull()
                         ?: return@collect
-                    _uiState.update { recompute(it.copy(profileId = active.id, profileName = active.name)) }
+                    _uiState.update { recompute(it.copy(childId = active.id, profileName = active.name)) }
                 }
         }
 
         viewModelScope.launch {
             _uiState
-                .map { it.profileId }
+                .map { it.childId }
                 .distinctUntilChanged()
-                .flatMapLatest { profileId ->
-                    if (profileId == 0L) flowOf(emptyList())
-                    else repository.observeSessions(profileId)
+                .flatMapLatest { childId ->
+                    if (childId == null) flowOf(emptyList())
+                    else repository.observeSessions(childId)
                 }
                 .collect { sessions ->
                     _uiState.update { recompute(it.copy(allSessions = sessions)) }
@@ -101,11 +102,11 @@ class CalendarViewModel(
 
         viewModelScope.launch {
             _uiState
-                .map { it.profileId }
+                .map { it.childId }
                 .distinctUntilChanged()
-                .flatMapLatest { profileId ->
-                    if (profileId == 0L) flowOf(emptyList())
-                    else repository.observePending(profileId)
+                .flatMapLatest { childId ->
+                    if (childId == null) flowOf(emptyList())
+                    else repository.observePending(childId)
                 }
                 .collect { pending ->
                     _uiState.update { recompute(it.copy(pendingSessions = pending)) }

@@ -3,7 +3,6 @@ package com.syntaxerror.readingstamp.ui.components
 import com.syntaxerror.readingstamp.ui.theme.Dimens
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
-import android.graphics.Matrix
 import android.view.View
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
@@ -47,9 +46,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.exifinterface.media.ExifInterface
 import com.syntaxerror.readingstamp.data.model.ReadingCategory
 import com.syntaxerror.readingstamp.data.model.StickerType
+import com.syntaxerror.readingstamp.media.photo.PhotoOrientation
 import com.syntaxerror.readingstamp.ui.theme.Amber
 import com.syntaxerror.readingstamp.ui.theme.Blue
 import com.syntaxerror.readingstamp.ui.theme.BlueSoft
@@ -510,31 +509,9 @@ private fun decodePhoto(file: File, maxSize: Int): ImageBitmap? {
     return applyExifRotation(file, bitmap).asImageBitmap()
 }
 
+/** 사진의 EXIF 방향대로 세운 그림([PhotoOrientation], 줄인 사진을 만들 때와 같은 규칙). 돌리지 못하면 [bitmap] 그대로. */
 private fun applyExifRotation(file: File, bitmap: Bitmap): Bitmap {
-    val orientation = runCatching {
-        ExifInterface(file.absolutePath)
-            .getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL)
-    }.getOrDefault(ExifInterface.ORIENTATION_NORMAL)
-
-    val matrix = Matrix()
-    when (orientation) {
-        ExifInterface.ORIENTATION_ROTATE_90 -> matrix.postRotate(90f)
-        ExifInterface.ORIENTATION_ROTATE_180 -> matrix.postRotate(180f)
-        ExifInterface.ORIENTATION_ROTATE_270 -> matrix.postRotate(270f)
-        ExifInterface.ORIENTATION_FLIP_HORIZONTAL -> matrix.postScale(-1f, 1f)
-        ExifInterface.ORIENTATION_FLIP_VERTICAL -> matrix.postScale(1f, -1f)
-        ExifInterface.ORIENTATION_TRANSPOSE -> {
-            matrix.postRotate(90f)
-            matrix.postScale(-1f, 1f)
-        }
-
-        ExifInterface.ORIENTATION_TRANSVERSE -> {
-            matrix.postRotate(270f)
-            matrix.postScale(-1f, 1f)
-        }
-
-        else -> return bitmap
-    }
+    val matrix = PhotoOrientation.uprightMatrix(PhotoOrientation.of(file)) ?: return bitmap
     return runCatching {
         Bitmap.createBitmap(bitmap, 0, 0, bitmap.width, bitmap.height, matrix, true)
     }.getOrDefault(bitmap)

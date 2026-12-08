@@ -51,8 +51,8 @@ data class ReadingStats(
 /** 책 제목별 "첫 녹음 vs 최근 녹음" 성장 비교. */
 data class TitleComparison(
     val title: String,
-    val first: com.syntaxerror.readingstamp.data.local.ReadingSessionEntity,
-    val latest: com.syntaxerror.readingstamp.data.local.ReadingSessionEntity
+    val first: ReadingSession,
+    val latest: ReadingSession
 ) {
     val gapDays: Long
         get() = runCatching {

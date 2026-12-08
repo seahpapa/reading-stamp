@@ -1,8 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
   FileProvider 경로
-  - files/audio, files/photos : 앱이 보관하는 녹음·사진 (공유 시 읽기 전용으로 노출)
+  - files/audio, files/photos : 앱이 보관하는 녹음·줄인 사진 (공유 시 읽기 전용으로 노출)
   - cache/camera               : 시스템 카메라가 찍은 임시 파일 자리
+  - cache/share                : 공유하려고 만든 녹음 사본(.m4a). 다음 공유 때 비우고, 앱을 켤 때는 1시간 지난 것만 지운다
+  사진 원본(files/photos_orig)은 이 기기에만 두므로 내보내지 않는다.
 -->
 <paths xmlns:android="http://schemas.android.com/apk/res/android">
     <files-path
@@ -14,4 +16,7 @@
     <cache-path
         name="camera_capture"
         path="camera/" />
+    <cache-path
+        name="share"
+        path="share/" />
 </paths>

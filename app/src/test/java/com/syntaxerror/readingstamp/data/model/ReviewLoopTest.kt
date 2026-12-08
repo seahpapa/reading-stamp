@@ -1,38 +1,42 @@
 package com.syntaxerror.readingstamp.data.model
 
-import com.syntaxerror.readingstamp.data.local.ReadingSessionEntity
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** 부모 확인 루프(확인 저장·취소·재녹음 리셋·목록·달력 표시) 순수 로직 테스트. */
+/** 부모 확인 루프(확인 저장·취소, 다시 녹음·지우기 규칙, 목록·달력 표시) 순수 로직 테스트. */
 class ReviewLoopTest {
 
     private fun session(
-        id: Long,
+        n: Int,
         date: String = "2026-12-06",
         checked: Boolean = false,
         sticker: StickerType = StickerType.NONE,
         note: String? = null,
         checkedAt: Long? = null,
-        createdAt: Long = id,
-        updatedAt: Long = id
-    ) = ReadingSessionEntity(
-        id = id,
-        profileId = 1L,
+        createdAt: Long = n.toLong(),
+        updatedAt: Long = n.toLong(),
+        recordingVersion: Int = 1
+    ) = ReadingSession(
+        id = "s$n",
+        childId = "c1",
         date = date,
         category = ReadingCategory.BOOK,
-        title = "책 $id",
-        audioPath = "a$id.m4a",
+        title = "책 $n",
+        audioPath = "a$n.m4a",
         durationSec = 60,
+        photoPaths = emptyList(),
+        extractedText = null,
         parentChecked = checked,
         stickerType = sticker,
         parentNote = note,
         checkedAt = checkedAt,
+        selfRating = 0,
         createdAt = createdAt,
-        updatedAt = updatedAt
+        updatedAt = updatedAt,
+        recordingVersion = recordingVersion
     )
 
     @Test
@@ -71,37 +75,48 @@ class ReviewLoopTest {
     }
 
     @Test
-    fun `re-recording resets parent check and swaps audio`() {
-        val before = session(
-            id = 1,
+    fun `메모는 공백을 지운 뒤 100자로 자른다`() {
+        assertEquals(100, ReviewLoop.MEMO_MAX)
+        val fields = ReviewLoop.reviewFields(
             checked = true,
             sticker = StickerType.STAR,
-            note = "최고야",
-            checkedAt = 500L
+            note = "  " + "가".repeat(150) + "  ",
+            now = 1L
         )
-        val after = ReviewLoop.reRecorded(before, "new.m4a", 0, 9_000L)
-        assertEquals("new.m4a", after.audioPath)
-        assertEquals(1, after.durationSec) // 0초는 1초로 보정
-        assertFalse(after.parentChecked)
-        assertEquals(StickerType.NONE, after.stickerType)
-        assertNull(after.parentNote)
-        assertNull(after.checkedAt)
-        assertEquals(9_000L, after.updatedAt)
-        // 제목·날짜·사진은 그대로 남는다.
-        assertEquals(before.title, after.title)
-        assertEquals(before.date, after.date)
+        assertEquals("가".repeat(100), fields.note)
     }
 
     @Test
-    fun `pending list only has unchecked sessions newest first`() {
+    fun `확인된 기록은 다시 녹음할 수 없다`() {
+        assertTrue(ReviewLoop.canRerecord(session(1)))
+        // 이미 다시 녹음한 판(판 2 이상)도 확인 전이면 또 다시 녹음할 수 있다.
+        assertTrue(ReviewLoop.canRerecord(session(2, recordingVersion = 2)))
+        assertFalse(ReviewLoop.canRerecord(session(3, checked = true, checkedAt = 500L)))
+        assertFalse(ReviewLoop.canRerecord(session(4, checked = true, checkedAt = 500L, recordingVersion = 2)))
+    }
+
+    @Test
+    fun `아이는 확인 전 기록만 지울 수 있다`() {
+        assertTrue(ReviewLoop.canChildDelete(session(1)))
+        assertTrue(ReviewLoop.canChildDelete(session(2, recordingVersion = 2)))
+        assertFalse(ReviewLoop.canChildDelete(session(3, checked = true, checkedAt = 500L)))
+        assertFalse(ReviewLoop.canChildDelete(session(4, checked = true, checkedAt = 500L, recordingVersion = 2)))
+    }
+
+    @Test
+    fun `확인 대기는 오래된 것부터`() {
+        // 저장소가 주는 순서(최신 날짜·최신 작성 먼저)로 넣는다. 결과는 날짜 오름, 같은 날이면 만든 시각 오름이다.
         val sessions = listOf(
-            session(1, date = "2026-12-04"),
-            session(2, date = "2026-12-06", createdAt = 10),
             session(3, date = "2026-12-06", createdAt = 20),
-            session(4, date = "2026-12-05", checked = true, checkedAt = 99)
+            session(2, date = "2026-12-06", createdAt = 10),
+            session(4, date = "2026-12-05", checked = true, checkedAt = 99),
+            session(1, date = "2026-12-04"),
+            // 날짜가 가장 이르면 나중에 만들었어도 맨 앞이다.
+            session(5, date = "2026-12-03", createdAt = 30)
         )
         val pending = ReviewLoop.pendingForParent(sessions)
-        assertEquals(listOf(3L, 2L, 1L), pending.map { it.id })
+        // 확인된 기록(s4)은 빠진다.
+        assertEquals(listOf("s5", "s1", "s2", "s3"), pending.map { it.id })
     }
 
     @Test
@@ -112,8 +127,8 @@ class ReviewLoopTest {
             session(3, checked = true, checkedAt = 200),
             session(4, checked = false)
         )
-        assertEquals(listOf(2L, 3L, 1L), ReviewLoop.recentlyConfirmed(sessions, limit = 3).map { it.id })
-        assertEquals(listOf(2L), ReviewLoop.recentlyConfirmed(sessions, limit = 1).map { it.id })
+        assertEquals(listOf("s2", "s3", "s1"), ReviewLoop.recentlyConfirmed(sessions, limit = 3).map { it.id })
+        assertEquals(listOf("s2"), ReviewLoop.recentlyConfirmed(sessions, limit = 1).map { it.id })
     }
 
     @Test
@@ -122,7 +137,7 @@ class ReviewLoopTest {
             session(1, checked = true, checkedAt = null, updatedAt = 50),
             session(2, checked = true, checkedAt = 40, updatedAt = 40)
         )
-        assertEquals(listOf(1L, 2L), ReviewLoop.recentlyConfirmed(sessions).map { it.id })
+        assertEquals(listOf("s1", "s2"), ReviewLoop.recentlyConfirmed(sessions).map { it.id })
     }
 
     @Test
@@ -146,7 +161,7 @@ class ReviewLoopTest {
             session(3, date = "2026-12-05", checked = true, checkedAt = 50),
             session(4, date = "2026-12-06")
         )
-        assertEquals(2L, ReviewLoop.confirmedOn(sessions, "2026-12-06")?.id)
+        assertEquals("s2", ReviewLoop.confirmedOn(sessions, "2026-12-06")?.id)
         assertNull(ReviewLoop.confirmedOn(sessions, "2026-12-07"))
     }
 

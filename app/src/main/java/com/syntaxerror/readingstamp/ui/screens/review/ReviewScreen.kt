@@ -29,7 +29,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.syntaxerror.readingstamp.data.local.ReadingSessionEntity
+import com.syntaxerror.readingstamp.data.model.ReadingSession
 import com.syntaxerror.readingstamp.data.model.StickerType
 import com.syntaxerror.readingstamp.data.model.formatDuration
 import com.syntaxerror.readingstamp.data.model.formatFriendlyDate
@@ -52,7 +52,7 @@ import com.syntaxerror.readingstamp.ui.theme.TextSub
 @Composable
 fun ReviewScreen(
     viewModel: ReviewViewModel,
-    onOpenDetail: (Long) -> Unit
+    onOpenDetail: (String) -> Unit
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
 
@@ -168,7 +168,7 @@ fun ReviewScreen(
 }
 
 @Composable
-private fun PendingCard(session: ReadingSessionEntity, onClick: () -> Unit) {
+private fun PendingCard(session: ReadingSession, onClick: () -> Unit) {
     Surface(
         onClick = onClick,
         modifier = Modifier.fillMaxWidth(),
@@ -200,6 +200,8 @@ private fun PendingCard(session: ReadingSessionEntity, onClick: () -> Unit) {
                     append(formatDuration(session.durationSec))
                     append(" · ")
                     append(if (session.photoPaths.isEmpty()) "사진 없음" else "사진 ${session.photoPaths.size}장")
+                    // 확인 전에 아이가 다시 녹음한 기록(판 2 이상)에 붙인다.
+                    if (session.recordingVersion >= 2) append(" · 다시 녹음함")
                 },
                 style = MaterialTheme.typography.labelSmall,
                 color = TextSub
@@ -226,7 +228,7 @@ private fun PendingCard(session: ReadingSessionEntity, onClick: () -> Unit) {
 
 @Composable
 private fun RecentRow(
-    session: ReadingSessionEntity,
+    session: ReadingSession,
     divider: Boolean,
     onClick: () -> Unit
 ) {

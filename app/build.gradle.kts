@@ -14,8 +14,8 @@ android {
         applicationId = "com.syntaxerror.readingstamp"
         minSdk = 26
         targetSdk = 35
-        versionCode = 3
-        versionName = "1.2.0"
+        versionCode = 4
+        versionName = "1.3.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {
@@ -64,6 +64,13 @@ android {
         // Keep only the languages the app actually ships.
         generateLocaleConfig = false
     }
+
+    testOptions {
+        unitTests {
+            // Robolectric이 앱의 리소스·매니페스트를 읽을 수 있게 한다.
+            isIncludeAndroidResources = true
+        }
+    }
 }
 
 ksp {
@@ -106,6 +113,9 @@ dependencies {
     implementation(libs.kotlinx.coroutines.android)
 
     testImplementation(libs.junit)
+    testImplementation(libs.robolectric)
+    testImplementation(libs.androidx.test.core)
+    testImplementation(libs.kotlinx.coroutines.test)
     androidTestImplementation(libs.androidx.junit)
     androidTestImplementation(libs.androidx.espresso.core)
     androidTestImplementation(platform(libs.androidx.compose.bom))

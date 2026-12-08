@@ -20,7 +20,10 @@ object NavigationPlan {
     const val SETTINGS = "settings"
     const val DETAIL_PATTERN = "detail/{sessionId}"
 
-    fun detail(sessionId: Long): String = "detail/$sessionId"
+    /** 단어 찾기와 찾아본 단어. 탭이 아니고 아이 홈의 '단어 찾기' 입구로만 연다. */
+    const val WORDS = "words"
+
+    fun detail(sessionId: String): String = "detail/$sessionId"
 
     fun tabsFor(role: UserRole): List<TabPlan> = when (role) {
         UserRole.PARENT -> listOf(
@@ -43,6 +46,6 @@ object NavigationPlan {
     /** 부모 모드는 읽기 전용 확인 중심이므로 녹음 화면(오늘 리딩)을 노출하지 않는다. */
     fun showsRecording(role: UserRole): Boolean = role == UserRole.CHILD
 
-    /** 역할 전환에 부모 잠금 퀴즈가 필요한지(항상 필요). */
-    fun requiresParentQuizForSwitch(): Boolean = true
+    /** 단어 찾기는 아이 화면에만 둔다(숙제용, 부모 PIN과 상관없다). 그 화면에서 부모 화면으로 가는 길은 없다. */
+    fun showsWordSearch(role: UserRole): Boolean = role == UserRole.CHILD
 }

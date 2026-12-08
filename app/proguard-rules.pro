@@ -11,21 +11,14 @@
 -dontwarn kotlinx.serialization.**
 
 # ----------------------------- kotlinx.serialization ------------------------
-# 백업 JSON(BackupManifest / BackupProfile / BackupSession)은
-# @Serializable 컴파일러 플러그인이 만든 $$serializer를 통해 직렬화된다.
--keep,includedescriptorclasses class com.syntaxerror.readingstamp.util.BackupManifest$$serializer { *; }
--keep,includedescriptorclasses class com.syntaxerror.readingstamp.util.BackupProfile$$serializer { *; }
--keep,includedescriptorclasses class com.syntaxerror.readingstamp.util.BackupSession$$serializer { *; }
--keepclassmembers class com.syntaxerror.readingstamp.util.BackupManifest { *** Companion; }
--keepclassmembers class com.syntaxerror.readingstamp.util.BackupProfile { *** Companion; }
--keepclassmembers class com.syntaxerror.readingstamp.util.BackupSession { *** Companion; }
--keepclasseswithmembers class com.syntaxerror.readingstamp.util.BackupManifest {
-    kotlinx.serialization.KSerializer serializer(...);
-}
--keepclasseswithmembers class com.syntaxerror.readingstamp.util.BackupProfile {
-    kotlinx.serialization.KSerializer serializer(...);
-}
--keepclasseswithmembers class com.syntaxerror.readingstamp.util.BackupSession {
+# 백업 JSON(manifest.json, util/BackupFormat.kt)은 @Serializable 컴파일러 플러그인이 만든 $$serializer를 통해
+# 직렬화된다. 대상 클래스는 모두 util 패키지의 Backup*이다.
+# - v2: BackupManifestV2, BackupChild, BackupBook, BackupSession, BackupRecording, BackupPhoto, BackupReview
+# - v1(1.2까지, 읽기만): BackupManifestV1, BackupProfileV1, BackupSessionV1
+# - 형식 번호만 먼저 읽는 BackupHeader
+-keep,includedescriptorclasses class com.syntaxerror.readingstamp.util.Backup*$$serializer { *; }
+-keepclassmembers class com.syntaxerror.readingstamp.util.Backup* { *** Companion; }
+-keepclasseswithmembers class com.syntaxerror.readingstamp.util.Backup* {
     kotlinx.serialization.KSerializer serializer(...);
 }
 

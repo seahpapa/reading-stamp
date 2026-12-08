@@ -8,6 +8,7 @@ import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -27,17 +28,15 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Lock
-import androidx.compose.material.icons.rounded.Mic
-import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PhotoCamera
 import androidx.compose.material.icons.rounded.PhotoLibrary
-import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.VolumeUp
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
@@ -58,13 +57,13 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -73,43 +72,39 @@ import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.syntaxerror.readingstamp.ReadingStampApp
-import com.syntaxerror.readingstamp.data.local.ReadingSessionEntity
 import com.syntaxerror.readingstamp.data.model.ReadingCategory
+import com.syntaxerror.readingstamp.data.model.ReadingSession
 import com.syntaxerror.readingstamp.data.model.ReviewLoop
 import com.syntaxerror.readingstamp.data.model.StickerType
 import com.syntaxerror.readingstamp.data.model.formatDuration
 import com.syntaxerror.readingstamp.data.model.toDbDate
-import com.syntaxerror.readingstamp.media.AudioPlayerManager
-import com.syntaxerror.readingstamp.media.AudioRecorderManager
-import com.syntaxerror.readingstamp.media.RecordedAudio
-import com.syntaxerror.readingstamp.ui.components.AudioScrubber
+import com.syntaxerror.readingstamp.media.recording.RecordingPhase
+import com.syntaxerror.readingstamp.media.recording.TakePurpose
 import com.syntaxerror.readingstamp.ui.components.CategoryChip
 import com.syntaxerror.readingstamp.ui.components.CategoryTag
-import com.syntaxerror.readingstamp.ui.components.KeepScreenOn
 import com.syntaxerror.readingstamp.ui.components.PhotoThumb
 import com.syntaxerror.readingstamp.ui.components.Pill
+import com.syntaxerror.readingstamp.ui.components.RecordingElsewhereNotice
+import com.syntaxerror.readingstamp.ui.components.RecordingPanel
 import com.syntaxerror.readingstamp.ui.components.SectionCard
 import com.syntaxerror.readingstamp.ui.components.StarRatingDisplay
 import com.syntaxerror.readingstamp.ui.components.StarRatingSelector
-import com.syntaxerror.readingstamp.ui.components.Waveform
-import com.syntaxerror.readingstamp.ui.components.formatTimer
 import com.syntaxerror.readingstamp.ui.theme.Blue
 import com.syntaxerror.readingstamp.ui.theme.BlueSoft
 import com.syntaxerror.readingstamp.ui.theme.CardBorder
 import com.syntaxerror.readingstamp.ui.theme.CardWhite
-import com.syntaxerror.readingstamp.ui.theme.Coral
-import com.syntaxerror.readingstamp.ui.theme.CoralSoft
 import com.syntaxerror.readingstamp.ui.theme.Success
 import com.syntaxerror.readingstamp.ui.theme.SuccessBorder
 import com.syntaxerror.readingstamp.ui.theme.SuccessSoft
 import com.syntaxerror.readingstamp.ui.theme.TextMain
 import com.syntaxerror.readingstamp.ui.theme.TextSub
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.io.File
 import java.time.LocalDate
-import kotlin.math.abs
-import kotlin.math.sin
+
+// 마이크 권한을 받은 뒤 할 일.
+private const val MIC_START = "start"
+private const val MIC_RETAKE = "retake"
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -117,7 +112,8 @@ fun HomeScreen(
     viewModel: HomeViewModel,
     snackbarHostState: SnackbarHostState,
     onOpenCalendar: () -> Unit,
-    onOpenDetail: (Long) -> Unit,
+    onOpenDetail: (String) -> Unit,
+    onOpenWords: () -> Unit,
     childMode: Boolean = false,
     onSwitchToParent: (() -> Unit)? = null
 ) {
@@ -131,37 +127,23 @@ fun HomeScreen(
         ReviewLoop.confirmedOn(state.todaySessions, LocalDate.now().toDbDate())
     }
 
-    // ---------------------------------------------------------------- 녹음기
-    // 녹음기·미리듣기 플레이어·TTS는 ViewModel이 소유하고 onCleared에서 해제한다.
-    val recorder = viewModel.recorder
-    val recorderState by recorder.state.collectAsStateWithLifecycle()
-    val elapsedSec by recorder.elapsedSec.collectAsStateWithLifecycle()
-    var wave by remember { mutableStateOf(List(36) { 0.06f }) }
-    var recorded by remember { mutableStateOf<RecordedAudio?>(null) }
+    // ---------------------------------------------------------------- 녹음
+    // 녹음은 녹음 서비스가 한다. 이 화면이 사라져도(회전·탭 이동·앱 전환) 녹음은 이어지고, 돌아오면 상태대로 다시 그린다.
+    val recording by viewModel.recording.collectAsStateWithLifecycle()
+    val recorder = app.recorder
 
+    // 미리듣기 플레이어·TTS는 ViewModel이 소유하고 onCleared에서 해제한다.
     val previewPlayer = viewModel.previewPlayer
-    val previewPlaying by previewPlayer.isPlaying.collectAsStateWithLifecycle()
 
     // ---------------------------------------------------------------- TTS
     val tts = viewModel.tts
     LaunchedEffect(state.voiceLocale) { tts.setVoice(state.voiceLocale) }
 
-    // 화면을 벗어나면 진행 중인 녹음·미리듣기·TTS를 멈춘다(자원은 ViewModel이 해제).
-    DisposableEffect(recorder, previewPlayer, tts) {
+    // 화면을 벗어나면 미리듣기·TTS만 멈춘다. 녹음은 멈추지 않는다.
+    DisposableEffect(previewPlayer, tts) {
         onDispose {
-            recorder.cancel()
             previewPlayer.stop()
             tts.stop()
-        }
-    }
-
-    KeepScreenOn(recorderState != AudioRecorderManager.State.IDLE)
-
-    LaunchedEffect(recorderState) {
-        if (recorderState == AudioRecorderManager.State.IDLE) return@LaunchedEffect
-        while (true) {
-            wave = wave.drop(1) + recorder.amplitude.value.coerceAtLeast(0.05f)
-            delay(90)
         }
     }
 
@@ -172,69 +154,49 @@ fun HomeScreen(
         }
     }
 
-    LaunchedEffect(state.justSavedId) {
-        if (state.justSavedId != 0L) {
-            previewPlayer.stop()
-            recorded = null
-            wave = List(36) { 0.06f }
-        }
+    // ---------------------------------------------------------------- 시작·다시 녹음(마이크 권한)
+    // 권한 창에 다녀오는 사이 화면이 다시 만들어져도 무엇을 하려 했는지 남긴다.
+    var micAction by rememberSaveable { mutableStateOf<String?>(null) }
+    val runMicAction: (String) -> Unit = { action ->
+        if (action == MIC_RETAKE) viewModel.retakeRecording() else viewModel.startRecording()
     }
-
-    // ---------------------------------------------------------------- 시작/정지
-    val startRecording: () -> Unit = {
-        if (recorded != null) {
-            previewPlayer.stop()
-            recorded = null
-        }
-        val file = app.files.newAudioFile()
-        if (!recorder.start(file)) {
-            scope.launch { snackbarHostState.showSnackbar("녹음을 시작하지 못했어요. 마이크를 확인해 주세요.") }
-        }
-    }
-
     val micPermissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { granted ->
-        if (granted) {
-            startRecording()
-        } else {
+        val action = micAction
+        micAction = null
+        if (!granted) {
             scope.launch { snackbarHostState.showSnackbar("마이크 권한을 허용해야 녹음할 수 있어요.") }
+        } else if (action != null) {
+            runMicAction(action)
         }
     }
-
-    val requestStart: () -> Unit = {
+    val withMic: (String) -> Unit = { action ->
         val granted = ContextCompat.checkSelfPermission(
             context,
             Manifest.permission.RECORD_AUDIO
         ) == PackageManager.PERMISSION_GRANTED
-        if (granted) startRecording() else micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
-    }
-
-    val stopRecording: () -> Unit = {
-        val result = recorder.stop()
-        if (result != null) {
-            recorded = result
+        if (granted) {
+            runMicAction(action)
         } else {
-            scope.launch { snackbarHostState.showSnackbar("녹음이 너무 짧아요. 다시 녹음해 주세요.") }
+            micAction = action
+            micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
         }
     }
 
+    // 다시 녹음(상세)이 진행 중이면 그 안내만 보인다. 이 화면의 판이 그 녹음을 건드리지 않게 한다.
+    val otherRecording = recording.phase != RecordingPhase.IDLE && recording.purpose != TakePurpose.NEW_SESSION
+
     // ---------------------------------------------------------------- 사진
-    var cameraTemp by remember { mutableStateOf<File?>(null) }
     val takePictureLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.TakePicture()
-    ) { saved ->
-        val temp = cameraTemp
-        cameraTemp = null
-        if (saved && temp != null) viewModel.addCameraPhoto(temp) else temp?.delete()
-    }
+    ) { saved -> viewModel.onCameraResult(saved) }
     val launchCamera: () -> Unit = {
-        val temp = app.files.newCameraTempFile()
-        runCatching { temp.createNewFile() }
-        cameraTemp = temp
+        val temp = viewModel.newCameraTarget()
         runCatching {
             takePictureLauncher.launch(app.files.cameraContentUri(temp))
         }.onFailure {
+            viewModel.onCameraResult(saved = false)
             scope.launch { snackbarHostState.showSnackbar("카메라를 열 수 없어요.") }
         }
     }
@@ -244,12 +206,6 @@ fun HomeScreen(
     ) { uris -> viewModel.addPhotosFromUris(uris) }
 
     var showListeningSheet by remember { mutableStateOf(false) }
-
-    val restWave = remember {
-        List(36) { index ->
-            0.14f + 0.30f * abs(sin(index * 0.61)).toFloat()
-        }
-    }
 
     // ---------------------------------------------------------------- 화면
     Box(Modifier.fillMaxSize()) {
@@ -305,46 +261,35 @@ fun HomeScreen(
             }
 
             item {
-                RecordingCard(
-                    recorderState = recorderState,
-                    elapsedSec = elapsedSec,
-                    wave = if (recorderState == AudioRecorderManager.State.IDLE && recorded == null) {
-                        restWave
+                SectionCard(contentPadding = PaddingValues(horizontal = 18.dp, vertical = 18.dp)) {
+                    Text(
+                        text = "녹음",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = TextMain
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    if (otherRecording) {
+                        RecordingElsewhereNotice(
+                            text = "다시 올리던 녹음이 있어요. 그 기록에서 마저 끝내 주세요.",
+                            actionLabel = recording.sessionId?.let { "그 기록 열기" },
+                            onAction = { recording.sessionId?.let(onOpenDetail) }
+                        )
                     } else {
-                        wave
-                    },
-                    recorded = recorded,
-                    previewPlayer = previewPlayer,
-                    previewPlaying = previewPlaying,
-                    onStart = requestStart,
-                    onPause = { recorder.pause() },
-                    onResume = { recorder.resume() },
-                    onStop = stopRecording,
-                    onCancel = {
-                        recorder.cancel()
-                        recorded = null
-                        wave = List(36) { 0.06f }
-                    },
-                    onRetake = {
-                        previewPlayer.stop()
-                        recorded?.file?.delete()
-                        recorded = null
-                        requestStart()
-                    },
-                    onSave = {
-                        val result = recorded
-                        if (result == null) {
-                            scope.launch { snackbarHostState.showSnackbar("먼저 녹음해 주세요.") }
-                        } else if (!state.titleReady) {
-                            scope.launch { snackbarHostState.showSnackbar("책 제목을 먼저 입력해 주세요.") }
-                        } else {
-                            viewModel.saveRecorded(result.file, result.durationSec)
-                        }
-                    },
-                    onPreviewToggle = {
-                        recorded?.let { previewPlayer.toggle(it.file) }
+                        RecordingPanel(
+                            state = recording,
+                            onStart = { withMic(MIC_START) },
+                            onPause = recorder::pause,
+                            onResume = recorder::resume,
+                            onStop = recorder::stop,
+                            onSave = viewModel::saveRecording,
+                            onRetake = { withMic(MIC_RETAKE) },
+                            onDiscard = viewModel::discardRecording,
+                            player = previewPlayer,
+                            saving = state.saving
+                        )
                     }
-                )
+                }
             }
 
             item {
@@ -355,6 +300,10 @@ fun HomeScreen(
                         viewModel.extractTextIfNeeded()
                     }
                 )
+            }
+
+            item {
+                WordSearchCard(onOpen = onOpenWords)
             }
 
             if (state.todaySessions.isNotEmpty()) {
@@ -376,13 +325,16 @@ fun HomeScreen(
                 hasPhotos = state.hasPhotos,
                 speechRate = state.speechRate,
                 tts = tts,
+                wordHistory = app.wordHistory,
                 onRetry = viewModel::extractText,
+                onEdit = viewModel::editSentence,
+                onRemove = viewModel::removeSentence,
                 onDismiss = { showListeningSheet = false }
             )
         }
     }
 
-    if (state.justSavedId != 0L) {
+    if (state.justSavedId != null) {
         var completionRating by remember(state.justSavedId) { mutableIntStateOf(0) }
         AlertDialog(
             onDismissRequest = { viewModel.completeSave(0) },
@@ -472,7 +424,7 @@ private fun ParentModeEntry(onSwitch: () -> Unit) {
 
 /** 부모님이 오늘 리딩을 확인했을 때 아이에게 보여 주는 칭찬 카드. */
 @Composable
-private fun ConfirmedBanner(session: ReadingSessionEntity) {
+private fun ConfirmedBanner(session: ReadingSession) {
     val sticker = session.effectiveSticker
     SectionCard(color = SuccessSoft, borderColor = SuccessBorder) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -792,245 +744,9 @@ private fun PhotoCard(
 
         Spacer(Modifier.height(10.dp))
         Text(
-            text = "촬영한 사진은 기기 안에만 저장되고 서버로 전송되지 않아요.",
+            text = "촬영한 사진은 이 기기 안에 저장돼요. 공유를 누를 때만 문자·카톡으로 나가요.",
             style = MaterialTheme.typography.labelSmall,
             color = TextSub
-        )
-    }
-}
-
-// ------------------------------------------------------------------ 녹음 카드
-
-@Composable
-private fun RecordingCard(
-    recorderState: AudioRecorderManager.State,
-    elapsedSec: Int,
-    wave: List<Float>,
-    recorded: RecordedAudio?,
-    previewPlayer: AudioPlayerManager,
-    previewPlaying: Boolean,
-    onStart: () -> Unit,
-    onPause: () -> Unit,
-    onResume: () -> Unit,
-    onStop: () -> Unit,
-    onCancel: () -> Unit,
-    onRetake: () -> Unit,
-    onSave: () -> Unit,
-    onPreviewToggle: () -> Unit
-) {
-    val recording = recorderState != AudioRecorderManager.State.IDLE
-    val paused = recorderState == AudioRecorderManager.State.PAUSED
-    val timerSec = recorded?.durationSec ?: elapsedSec
-
-    SectionCard(contentPadding = PaddingValues(horizontal = 18.dp, vertical = 18.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                text = "녹음",
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold,
-                color = TextMain,
-                modifier = Modifier.weight(1f)
-            )
-            when {
-                recording -> TextButton(onClick = onCancel) {
-                    Text("취소", color = TextSub)
-                }
-
-                recorded != null -> Text(
-                    text = "미리듣기",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = Blue,
-                    fontWeight = FontWeight.SemiBold
-                )
-
-                else -> Text(
-                    text = "최대 10분",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = TextSub
-                )
-            }
-        }
-
-        Spacer(Modifier.height(6.dp))
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.Center,
-            verticalAlignment = Alignment.Bottom
-        ) {
-            Text(
-                text = formatTimer(timerSec),
-                fontSize = 46.sp,
-                fontWeight = FontWeight.Bold,
-                fontFamily = FontFamily.SansSerif,
-                letterSpacing = 1.sp,
-                color = TextMain
-            )
-            if (recording) {
-                Spacer(Modifier.width(8.dp))
-                Surface(
-                    shape = RoundedCornerShape(50),
-                    color = if (paused) CoralSoft else Coral.copy(alpha = 0.12f)
-                ) {
-                    Text(
-                        text = if (paused) "일시정지" else "녹음 중",
-                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.SemiBold,
-                        color = if (paused) TextSub else Coral
-                    )
-                }
-            }
-        }
-
-        Spacer(Modifier.height(10.dp))
-        Waveform(
-            amplitudes = wave,
-            modifier = Modifier.fillMaxWidth(),
-            height = 44.dp,
-            barColor = if (recording) Blue else Blue.copy(alpha = 0.55f)
-        )
-
-        Spacer(Modifier.height(16.dp))
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
-                when {
-                    recorded != null -> SmallPill(
-                        text = "다시",
-                        onClick = onRetake,
-                        enabled = true,
-                        filled = false
-                    )
-
-                    recording -> SmallPill(
-                        text = if (paused) "이어녹음" else "일시정지",
-                        onClick = if (paused) onResume else onPause,
-                        enabled = true,
-                        filled = true
-                    )
-
-                    else -> SmallPill(
-                        text = "일시정지",
-                        onClick = {},
-                        enabled = false,
-                        filled = true
-                    )
-                }
-            }
-
-            if (recorded != null) {
-                Surface(
-                    onClick = onPreviewToggle,
-                    modifier = Modifier.size(74.dp),
-                    shape = CircleShape,
-                    color = Blue
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = if (previewPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                            contentDescription = if (previewPlaying) "미리듣기 일시정지" else "미리듣기 재생",
-                            tint = Color.White,
-                            modifier = Modifier.size(34.dp)
-                        )
-                    }
-                }
-            } else {
-                Surface(
-                    onClick = if (recording) onStop else onStart,
-                    modifier = Modifier.size(74.dp),
-                    shape = CircleShape,
-                    color = Coral
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        if (recording) {
-                            Box(
-                                Modifier
-                                    .size(24.dp)
-                                    .clip(RoundedCornerShape(6.dp))
-                                    .background(Color.White)
-                            )
-                        } else {
-                            Icon(
-                                Icons.Rounded.Mic,
-                                contentDescription = "녹음 시작",
-                                tint = Color.White,
-                                modifier = Modifier.size(32.dp)
-                            )
-                        }
-                    }
-                }
-            }
-
-            Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
-                Surface(
-                    onClick = onSave,
-                    enabled = recorded != null,
-                    shape = RoundedCornerShape(50),
-                    color = if (recorded != null) CardWhite else CardWhite,
-                    border = BorderStroke(
-                        Dimens.cardBorder,
-                        if (recorded != null) Success else CardBorder
-                    )
-                ) {
-                    Text(
-                        text = "저장하기",
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.SemiBold,
-                        color = if (recorded != null) Success else TextSub.copy(alpha = 0.5f)
-                    )
-                }
-            }
-        }
-
-        if (recorded != null) {
-            Spacer(Modifier.height(10.dp))
-            AudioScrubber(player = previewPlayer, file = recorded.file)
-        }
-
-        Spacer(Modifier.height(10.dp))
-        Text(
-            text = when {
-                recording -> "녹음 중 화면이 꺼지지 않아요"
-                recorded != null -> "저장하면 오늘 기록에 도장이 찍혀요"
-                else -> "빨간 버튼을 누르면 바로 녹음이 시작돼요"
-            },
-            style = MaterialTheme.typography.labelSmall,
-            color = TextSub,
-            textAlign = TextAlign.Center,
-            modifier = Modifier.fillMaxWidth()
-        )
-    }
-}
-
-@Composable
-private fun SmallPill(
-    text: String,
-    onClick: () -> Unit,
-    enabled: Boolean,
-    filled: Boolean
-) {
-    Surface(
-        onClick = onClick,
-        enabled = enabled,
-        shape = RoundedCornerShape(50),
-        color = if (filled) BlueSoft else CardWhite,
-        border = if (filled) null else BorderStroke(1.dp, CardBorder)
-    ) {
-        Text(
-            text = text,
-            modifier = Modifier
-                .heightIn(min = 40.dp)
-                .padding(horizontal = 18.dp, vertical = 10.dp),
-            style = MaterialTheme.typography.labelLarge,
-            color = when {
-                !enabled -> TextSub.copy(alpha = 0.45f)
-                filled -> Blue
-                else -> TextMain
-            },
-            fontWeight = FontWeight.SemiBold
         )
     }
 }
@@ -1039,6 +755,7 @@ private fun SmallPill(
 
 @Composable
 private fun NativeListeningCard(state: HomeUiState, onOpen: () -> Unit) {
+    val extracted = state.extracted
     SectionCard {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -1052,7 +769,7 @@ private fun NativeListeningCard(state: HomeUiState, onOpen: () -> Unit) {
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
-                    Icons.Rounded.VolumeUp,
+                    Icons.AutoMirrored.Rounded.VolumeUp,
                     contentDescription = null,
                     tint = Blue,
                     modifier = Modifier.size(20.dp)
@@ -1071,7 +788,7 @@ private fun NativeListeningCard(state: HomeUiState, onOpen: () -> Unit) {
                     text = when {
                         !state.hasPhotos -> "사진을 붙이면 영어 본문을 원어민 발음으로 들려줘요"
                         state.isExtracting -> "사진에서 영어 본문을 읽는 중이에요"
-                        state.extracted != null -> "문장 ${state.extracted.sentences.size}개를 찾았어요 · 탭해서 듣기"
+                        extracted != null -> "문장 ${extracted.sentences.size}개를 찾았어요 · 탭해서 듣기"
                         else -> "사진 속 영어 본문을 찾아 원어민 발음으로 들려줘요"
                     },
                     style = MaterialTheme.typography.labelSmall,
@@ -1087,7 +804,7 @@ private fun NativeListeningCard(state: HomeUiState, onOpen: () -> Unit) {
                     color = BlueSoft
                 ) {
                     Text(
-                        text = if (state.extracted != null) "다시 듣기" else "듣기",
+                        text = if (extracted != null) "다시 듣기" else "듣기",
                         modifier = Modifier.padding(horizontal = 13.dp, vertical = 8.dp),
                         style = MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.SemiBold,
@@ -1105,13 +822,68 @@ private fun NativeListeningCard(state: HomeUiState, onOpen: () -> Unit) {
     }
 }
 
+// ------------------------------------------------------------------ 단어 찾기 입구
+
+/** 아이 홈의 '단어 찾기' 입구. 카드 어디를 눌러도 단어 찾기와 찾아본 단어 화면이 열린다(추가 설계 5.5). */
+@Composable
+private fun WordSearchCard(onOpen: () -> Unit) {
+    SectionCard(
+        modifier = Modifier
+            .clip(RoundedCornerShape(Dimens.cardCorner))
+            .clickable(onClick = onOpen)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(42.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(BlueSoft),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    Icons.Rounded.Search,
+                    contentDescription = null,
+                    tint = Blue,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(
+                    text = "단어 찾기",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = TextMain
+                )
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = "모르는 영어 단어를 찾고, 찾아본 단어를 다시 봐요",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = TextSub,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            Icon(
+                Icons.Rounded.ChevronRight,
+                contentDescription = null,
+                tint = TextSub.copy(alpha = 0.6f),
+                modifier = Modifier.size(18.dp)
+            )
+        }
+    }
+}
+
 // ------------------------------------------------------------------ 오늘 기록
 
 @Composable
 private fun TodayCard(
-    sessions: List<ReadingSessionEntity>,
+    sessions: List<ReadingSession>,
     childMode: Boolean,
-    onOpenDetail: (Long) -> Unit
+    onOpenDetail: (String) -> Unit
 ) {
     SectionCard {
         Row(verticalAlignment = Alignment.CenterVertically) {

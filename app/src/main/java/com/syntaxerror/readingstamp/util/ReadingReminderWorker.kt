@@ -5,6 +5,7 @@ import androidx.work.Worker
 import androidx.work.WorkerParameters
 import com.syntaxerror.readingstamp.ReadingStampApp
 import com.syntaxerror.readingstamp.data.model.toDbDate
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import java.time.LocalDate
 
@@ -22,11 +23,11 @@ class ReadingReminderWorker(
         if (!NotificationHelper.canPostNotifications(app)) return Result.success()
 
         val settings = app.settings.current()
-        val profileId = settings.activeProfileId
-        if (profileId != 0L) {
+        val childId = settings.activeChildId
+        if (childId != null) {
             val today = LocalDate.now().toDbDate()
             val alreadyRead = runCatching {
-                runBlocking { app.database.readingDao().countOnDate(profileId, today) > 0 }
+                runBlocking { app.repository.observeSessions(childId).first().any { it.date == today } }
             }.getOrDefault(false)
             if (alreadyRead) return Result.success()
         }

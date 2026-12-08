@@ -12,6 +12,13 @@
     <string name="notification_title">또박리딩 시간이에요 📚</string>
     <string name="notification_body">오늘의 영어 리딩을 녹음해 볼까요?</string>
 
+    <!-- 녹음 중 알림 -->
+    <string name="recording_channel_name">녹음 중 알림</string>
+    <string name="recording_channel_description">녹음하는 동안 녹음한 시간을 보여 줘요. 화면을 꺼도 녹음은 이어져요.</string>
+    <string name="recording_notification_title">또박리딩 녹음 중 · %1$s</string>
+    <string name="recording_notification_paused">일시정지됨</string>
+    <string name="recording_notification_one_minute_left">1분 남았어요</string>
+
     <!-- 파일 공유 -->
     <string name="share_chooser_title">리딩 기록 공유</string>
     <string name="share_summary_header">또박리딩 · 리딩 기록</string>

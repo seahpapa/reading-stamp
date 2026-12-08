@@ -10,11 +10,11 @@ import org.junit.Test
 import java.io.File
 
 /**
- * Room v1 → v2 마이그레이션 정의 확인.
+ * Room 마이그레이션 정의 확인.
  *
- *  - 기존 기록을 지우는 파괴적 마이그레이션을 쓰지 않고 컬럼만 추가하는지
- *  - 내보낸 스키마(1.json/2.json)에 새 컬럼이 실제로 들어갔는지
- * 를 JVM에서 확인한다(기기 없이 돌릴 수 있는 범위).
+ *  - v1 → v2가 기존 기록을 지우는 파괴적 마이그레이션을 쓰지 않고 컬럼만 추가하는지
+ *  - 내보낸 스키마(1.json/2.json/3.json)가 제 버전과 새 컬럼을 담았는지
+ * 를 JVM에서 확인한다(기기 없이 돌릴 수 있는 범위). v2 → v3는 Migration2To3Test가 실제 DB 파일로 확인한다.
  */
 class DatabaseMigrationsTest {
 
@@ -22,7 +22,7 @@ class DatabaseMigrationsTest {
     fun `migration goes from version 1 to version 2`() {
         assertEquals(1, DatabaseMigrations.MIGRATION_1_2.startVersion)
         assertEquals(2, DatabaseMigrations.MIGRATION_1_2.endVersion)
-        assertEquals(1, DatabaseMigrations.ALL.size)
+        assertEquals(2, DatabaseMigrations.ALL.size)
     }
 
     @Test
@@ -54,6 +54,13 @@ class DatabaseMigrationsTest {
         assertTrue(text.contains("\"notNull\": false"))
         // 마이그레이션 ALTER의 DEFAULT와 스키마 기대값이 같아야 Room 검증을 통과한다.
         assertTrue(text.contains("\"defaultValue\": \"'NONE'\""))
+    }
+
+    @Test
+    fun `exported schema v3 is version 3`() {
+        val schema = File("schemas/com.syntaxerror.readingstamp.data.local.AppDatabase/3.json")
+        assertTrue("스키마 3.json이 없습니다: ${schema.absolutePath}", schema.exists())
+        assertTrue(schema.readText().contains("\"version\": 3"))
     }
 
     @Test

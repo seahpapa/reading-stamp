@@ -31,7 +31,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ChevronRight
-import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.VolumeUp
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -56,7 +55,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -74,10 +72,12 @@ import com.syntaxerror.readingstamp.R
 import com.syntaxerror.readingstamp.data.repository.AppSettings
 import com.syntaxerror.readingstamp.media.TtsNarrator
 import com.syntaxerror.readingstamp.ui.components.ListRow
-import com.syntaxerror.readingstamp.ui.components.ParentQuizDialog
 import com.syntaxerror.readingstamp.ui.components.SectionCard
 import com.syntaxerror.readingstamp.ui.components.SectionTitle
 import com.syntaxerror.readingstamp.ui.components.SpeedChips
+import com.syntaxerror.readingstamp.ui.components.rememberPauseRecordingForSpeech
+import com.syntaxerror.readingstamp.ui.parent.PinChangeDialog
+import com.syntaxerror.readingstamp.ui.parent.PinChangeViewModel
 import com.syntaxerror.readingstamp.ui.theme.Blue
 import com.syntaxerror.readingstamp.ui.theme.BlueSoft
 import com.syntaxerror.readingstamp.ui.theme.CardBorder
@@ -88,14 +88,20 @@ import com.syntaxerror.readingstamp.ui.theme.TextSub
 import com.syntaxerror.readingstamp.util.FileStore
 import kotlinx.coroutines.launch
 
+/**
+ * 부모 화면의 설정. 부모 화면은 부모 PIN으로만 열리므로 여기서는 다시 묻지 않는다.
+ * [pinChange]는 '부모 PIN 바꾸기' 창, [onSwitchToChild]는 '아이 화면으로'(바로 아이 화면)다.
+ */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SettingsScreen(
     viewModel: SettingsViewModel,
+    pinChange: PinChangeViewModel,
     snackbarHostState: SnackbarHostState,
-    onRequestChildMode: () -> Unit = {}
+    onSwitchToChild: () -> Unit
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val pinChangeState by pinChange.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
@@ -106,6 +112,8 @@ fun SettingsScreen(
     LaunchedEffect(state.settings.voiceLocale) {
         tts.setVoice(state.settings.voiceLocale)
     }
+    // 아이가 녹음하던 채로 부모 화면에 왔을 수 있다. 미리듣기 소리가 녹음에 들어가지 않게 읽기 전에 녹음을 일시정지한다.
+    val pauseRecording = rememberPauseRecordingForSpeech()
 
     LaunchedEffect(state.message) {
         state.message?.let {
@@ -114,11 +122,15 @@ fun SettingsScreen(
         }
     }
 
-    var unlocked by rememberSaveable { mutableStateOf(false) }
-    var showUnlockQuiz by remember { mutableStateOf(false) }
+    LaunchedEffect(pinChangeState.message) {
+        pinChangeState.message?.let {
+            snackbarHostState.showSnackbar(it)
+            pinChange.consumeMessage()
+        }
+    }
+
     var showProfileDialog by remember { mutableStateOf(false) }
     var showStorageDialog by remember { mutableStateOf(false) }
-    val locked = state.settings.parentLockEnabled && !unlocked
 
     // ------------------------------------------------------------- 알림 권한
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
@@ -165,62 +177,10 @@ fun SettingsScreen(
         ActivityResultContracts.CreateDocument("application/zip")
     ) { uri -> uri?.let(viewModel::exportBackup) }
 
+    // 고른 파일은 확인 창(아래 ImportConfirmDialog)에서 [불러오기]를 눌러야 불러온다.
     val importLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocument()
-    ) { uri -> uri?.let(viewModel::importBackup) }
-
-    // ------------------------------------------------------------- 부모 잠금
-    if (locked) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(28.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(64.dp)
-                    .clip(CircleShape)
-                    .background(BlueSoft),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    Icons.Rounded.Lock,
-                    contentDescription = null,
-                    modifier = Modifier.size(30.dp),
-                    tint = Blue
-                )
-            }
-            Spacer(Modifier.height(16.dp))
-            Text("부모님 확인이 필요해요", style = MaterialTheme.typography.titleLarge)
-            Spacer(Modifier.height(6.dp))
-            Text(
-                text = "설정을 보거나 바꾸려면 곱셈 문제를 풀어 주세요.",
-                style = MaterialTheme.typography.bodyMedium,
-                textAlign = TextAlign.Center,
-                color = TextSub
-            )
-            Spacer(Modifier.height(18.dp))
-            Button(
-                onClick = { showUnlockQuiz = true },
-                shape = RoundedCornerShape(14.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = Blue)
-            ) { Text("부모님 확인") }
-        }
-        if (showUnlockQuiz) {
-            ParentQuizDialog(
-                onDismiss = { showUnlockQuiz = false },
-                onSuccess = {
-                    showUnlockQuiz = false
-                    unlocked = true
-                },
-                title = "부모님 확인",
-                message = "설정을 열려면 곱셈 문제를 풀어 주세요."
-            )
-        }
-        return
-    }
+    ) { uri -> uri?.let(viewModel::requestImport) }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -322,30 +282,16 @@ fun SettingsScreen(
                     }
                 )
                 ListRow(
-                    title = "부모 모드 잠금",
-                    subtitle = "삭제·설정 변경 시 곱셈 퀴즈",
-                    status = if (state.settings.parentLockEnabled) "켜짐" else "꺼짐",
-                    statusColor = if (state.settings.parentLockEnabled) Blue else TextSub,
-                    onClick = {
-                        unlocked = true
-                        viewModel.setParentLock(!state.settings.parentLockEnabled)
-                    },
-                    trailing = {
-                        Switch(
-                            checked = state.settings.parentLockEnabled,
-                            onCheckedChange = { enabled ->
-                                unlocked = true
-                                viewModel.setParentLock(enabled)
-                            },
-                            colors = blueSwitchColors()
-                        )
-                    }
+                    title = "부모 PIN 바꾸기",
+                    subtitle = "부모 화면을 여는 PIN을 바꿔요 · 복구 코드는 그대로",
+                    status = "바꾸기",
+                    onClick = pinChange::open
                 )
                 ListRow(
-                    title = "아이 모드로 전환",
-                    subtitle = "같은 폰을 아이 화면으로 바꿔요 · 기록은 그대로",
+                    title = "아이 화면으로",
+                    subtitle = "아이에게 건네기 전에 눌러요 · 부모 화면은 PIN으로 다시 열어요",
                     status = "전환",
-                    onClick = onRequestChildMode
+                    onClick = onSwitchToChild
                 )
                 ListRow(
                     title = "기록 백업 파일 내보내기",
@@ -437,6 +383,7 @@ fun SettingsScreen(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     OutlinedButton(
                         onClick = {
+                            pauseRecording()
                             tts.speak(
                                 TtsNarrator.SAMPLE_SENTENCE,
                                 state.settings.speechRate
@@ -477,13 +424,15 @@ fun SettingsScreen(
                     style = MaterialTheme.typography.labelMedium,
                     color = TextSub
                 )
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    "모든 기록은 이 기기 안에만 저장되고 서버로 전송되지 않아요.",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = TextSub,
-                    textAlign = TextAlign.Center
-                )
+                PRIVACY_NOTICES.forEach { notice ->
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        notice,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = TextSub,
+                        textAlign = TextAlign.Center
+                    )
+                }
             }
         }
     }
@@ -517,7 +466,8 @@ fun SettingsScreen(
                     StorageLine("기록", "${state.sessionCount}건")
                     Spacer(Modifier.height(12.dp))
                     Text(
-                        "녹음과 사진은 이 기기 안에만 저장돼요. 백업 파일로 다른 기기에 옮길 수 있어요.",
+                        "녹음과 사진은 이 기기 안에 저장돼요. 공유를 누를 때만 문자·카톡으로 나가요. " +
+                            "백업 파일로 다른 기기에 옮길 수 있어요.",
                         style = MaterialTheme.typography.labelSmall,
                         color = TextSub
                     )
@@ -528,6 +478,45 @@ fun SettingsScreen(
             }
         )
     }
+
+    if (state.pendingImport != null) {
+        ImportConfirmDialog(
+            onConfirm = viewModel::confirmImport,
+            onDismiss = viewModel::cancelImport
+        )
+    }
+
+    PinChangeDialog(viewModel = pinChange)
+}
+
+/**
+ * 설정 맨 아래의 개인정보 안내(설계 6.7·9장): 기록이 있는 곳, 사진 속 글자 읽기(ML Kit)가 구글에 보내는 것,
+ * 단어 뜻·번역을 누르면 네이버로 가는 것.
+ */
+private val PRIVACY_NOTICES = listOf(
+    "모든 기록은 이 기기 안에 저장돼요. 공유를 누를 때만 문자·카톡으로 나가요.",
+    "사진 속 글자 읽기(구글 ML Kit)는 기기 안에서 하지만, 구글에 기기와 앱 정보를 보내요.",
+    "단어 뜻·번역을 누르면 그 단어나 문장이 네이버로 가요."
+)
+
+/** 백업을 불러오기 전에 기존 기록에 더해진다는 것을 확인받는다. */
+@Composable
+private fun ImportConfirmDialog(onConfirm: () -> Unit, onDismiss: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("백업 파일 불러오기") },
+        text = { Text("기존 기록에 더해집니다. 이미 있는 기록은 건너뛰어요.") },
+        confirmButton = {
+            Button(
+                onClick = onConfirm,
+                shape = RoundedCornerShape(12.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = Blue)
+            ) { Text("불러오기") }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("취소") }
+        }
+    )
 }
 
 // ------------------------------------------------------------------ 행
@@ -605,7 +594,7 @@ private fun ProfileEditDialog(
                     onValueChange = onName,
                     modifier = Modifier.fillMaxWidth(),
                     singleLine = true,
-                    label = { Text("아이 이름") },
+                    label = { Text("별명") },
                     shape = RoundedCornerShape(12.dp),
                     colors = OutlinedTextFieldDefaults.colors(
                         focusedBorderColor = Blue,
