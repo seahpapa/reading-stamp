@@ -104,6 +104,7 @@ import com.syntaxerror.readingstamp.ui.components.SectionCard
 import com.syntaxerror.readingstamp.ui.components.SectionTitle
 import com.syntaxerror.readingstamp.ui.components.StarRatingDisplay
 import com.syntaxerror.readingstamp.ui.components.StickerPicker
+import com.syntaxerror.readingstamp.ui.components.collectPlayback
 import com.syntaxerror.readingstamp.ui.components.formatTimer
 import com.syntaxerror.readingstamp.ui.theme.Blue
 import com.syntaxerror.readingstamp.ui.theme.BlueSoft
@@ -136,10 +137,6 @@ fun DetailScreen(
     val context = LocalContext.current
     val app = context.applicationContext as ReadingStampApp
     val player = viewModel.player
-    val isPlaying by player.isPlaying.collectAsStateWithLifecycle()
-    val currentPath by player.currentPath.collectAsStateWithLifecycle()
-    val positionMs by player.positionMs.collectAsStateWithLifecycle()
-    val durationMs by player.durationMs.collectAsStateWithLifecycle()
 
     var speed by remember { mutableFloatStateOf(1.0f) }
     var showDeleteConfirm by remember { mutableStateOf(false) }
@@ -264,13 +261,10 @@ fun DetailScreen(
 
         val audioFile: File? = remember(session.audioPath) { app.files.resolveAudio(session.audioPath) }
         val photos: List<File> = remember(session.photoPaths) { app.files.resolvePhotos(session.photoPaths) }
-        val isCurrent = audioFile != null && player.isCurrent(audioFile) &&
-            currentPath == audioFile.absolutePath
-        val totalMs = when {
-            isCurrent && durationMs > 0L -> durationMs
-            else -> session.durationSec * 1000L
-        }
-        val posMs = if (isCurrent) positionMs else 0L
+        // 재생기 값은 늘 지켜보는 상태로 읽는다(collectPlayback). 이 녹음이 재생기에 들기 전에는 모두 처음 값이다.
+        val playback = collectPlayback(player, audioFile)
+        val totalMs = if (playback.durationMs > 0L) playback.durationMs else session.durationSec * 1000L
+        val posMs = playback.positionMs
         val fraction = if (totalMs > 0L) (posMs.toFloat() / totalMs).coerceIn(0f, 1f) else 0f
 
         LazyColumn(
@@ -401,7 +395,7 @@ fun DetailScreen(
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Icon(
-                                        imageVector = if (isCurrent && isPlaying) {
+                                        imageVector = if (playback.isPlaying) {
                                             Icons.Rounded.Pause
                                         } else {
                                             Icons.Rounded.PlayArrow
@@ -412,7 +406,7 @@ fun DetailScreen(
                                     )
                                     Spacer(Modifier.width(4.dp))
                                     Text(
-                                        text = if (isCurrent && isPlaying) "일시정지" else "재생",
+                                        text = if (playback.isPlaying) "일시정지" else "재생",
                                         style = MaterialTheme.typography.labelLarge,
                                         fontWeight = FontWeight.SemiBold,
                                         color = Color.White

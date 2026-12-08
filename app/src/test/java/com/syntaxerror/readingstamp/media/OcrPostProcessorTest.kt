@@ -662,6 +662,126 @@ class OcrPostProcessorTest {
         )
     }
 
+    // ------------------------------------------ 줄 간격이 넓은 쪽(작업 15 기기 확인 F3, 에뮬레이터 ML Kit 줄 그대로)
+
+    @Test
+    fun `줄 간격이 넓은 신문 쪽에서도 끝나지 않은 문장은 다음 줄로 이어 문단 끝 문장을 잃지 않는다`() {
+        // "…Teachers say the" 바로 아래 "students are reading more books every week."가 18px 아래에 있다. 남은 줄 높이 중앙값이 24라
+        // 문단 간격 한계(0.7배, 16.8px)를 넘지만 앞 줄의 문장이 끝나지 않았다.
+        assertEquals(
+            EmulatorNewsPagesFixture.robotSentences,
+            OcrPostProcessor.process(EmulatorNewsPagesFixture.robot, OcrProfile.NEWS).sentences
+        )
+    }
+
+    @Test
+    fun `문장이 끝난 줄 아래는 줄 사이가 문단 간격보다 넓으면 같은 크기여도 잇지 않는다`() {
+        // 본문(높이 30) 아래 22px에 같은 크기의 출처 줄. 중앙값 30의 0.7배(21px)를 넘고 앞 문장이 끝났으니 다른 문단이다.
+        // 이으면 한 문단의 산문 비율이 1/3이 되어 기사 문장까지 잃는다.
+        val article = line("The children planted ten small trees in the school garden last spring.", 100, 100, 1040, 130)
+        val credit = line("Photo: Kim Min. Source: City Daily.", 100, 152, 600, 182)
+
+        assertEquals(listOf(article.text), OcrPostProcessor.process(listOf(article, credit), OcrProfile.NEWS).sentences)
+    }
+
+    @Test
+    fun `줄 간격이 넓은 신문 쪽에서 신문 이름·제목·날짜·사진 설명·출처는 빼고 본문 여섯 문장을 읽는다`() {
+        assertEquals(
+            EmulatorNewsPagesFixture.penguinsSentences,
+            OcrPostProcessor.process(EmulatorNewsPagesFixture.penguins, OcrProfile.NEWS).sentences
+        )
+    }
+
+    // ------------------------------------------ 넓은 줄 간격은 같은 블록에서 줄이 차서 넘어간 문장만 잇는다(R51, 검토 Important 1)
+    // 본문은 높이 25 줄이라 문단 간격 한계가 17.5px이다. 아래 줄들은 그보다 넓고 줄 높이보다는 좁게 떨어져 있으며 마침표로 끝나지 않는다.
+
+    @Test
+    fun `마침표 없는 바이라인은 따로 블록이든 본문 블록이든 본문 첫 문장에 붙지 않는다`() {
+        // 본문 20px 위, 본문과 같은 높이 25.
+        val ownBlock = line("By Mina Park, Kids Times reporter", 100, 100, 600, 125, block = 0)
+        val bodyBlock = ownBlock.copy(block = 1)
+
+        assertEquals(looseBodySentences, OcrPostProcessor.process(listOf(ownBlock) + looseBody(top = 145, firstBlock = 1)).sentences)
+        // 본문 블록의 첫 줄이어도 오른쪽 끝이 짧다(줄이 차서 넘어간 것이 아니다).
+        assertEquals(looseBodySentences, OcrPostProcessor.process(listOf(bodyBlock) + looseBody(top = 145, firstBlock = 1)).sentences)
+    }
+
+    @Test
+    fun `괄호로 끝나는 사진 설명 줄은 본문 첫 문장에 붙지 않는다`() {
+        // 문장을 끝내는지 볼 때 닫는 괄호를 떼면 "Library"라 끝나지 않은 문장처럼 보인다. 본문 22px 위, 높이 20, 따로 블록.
+        val caption = line(
+            "A small robot listens to a student reading a picture book. (Photo: City Library)",
+            100, 100, 900, 120, block = 0
+        )
+
+        val sentences = OcrPostProcessor.process(listOf(caption) + looseBody(top = 142, firstBlock = 1)).sentences
+
+        assertTrue("본문 문장에 사진 설명이 붙었다: $sentences", looseBodySentences.all { it in sentences })
+    }
+
+    @Test
+    fun `마침표를 잃은 문단 끝 줄 아래의 출처 줄은 그 문장에 붙지 않는다`() {
+        // 마지막 줄의 마침표를 OCR이 놓쳤다. 그 아래 20px, 높이 22, 따로 블록인 출처 줄.
+        val lastLine = "turn standing on the outside of the group, and then it moves back to the warm middle"
+        val credit = line("Written by Mina Park, Kids Times reporter", 700, 292, 1100, 314, block = 3)
+
+        assertEquals(
+            looseBodySentences.dropLast(1) + "Each bird takes a turn standing on the outside of the group, and then it moves back to the warm middle",
+            OcrPostProcessor.process(looseBody(top = 100, firstBlock = 1, lastText = lastLine, lastRight = 900) + credit).sentences
+        )
+    }
+
+    @Test
+    fun `본문만큼 넓은 부제 줄도 따로 블록이면 본문 첫 문장에 붙지 않는다`() {
+        // 본문 27px 위, 높이 33(본문의 1.32배라 큰 줄이 아니다), 본문과 같은 폭, 따로 블록. 오른쪽 끝만 보면 줄이 찬 것처럼 보인다.
+        val deck = line("Scientists count more emperor penguins on the ice this winter", 100, 100, 1100, 133, block = 0)
+
+        val sentences = OcrPostProcessor.process(listOf(deck) + looseBody(top = 160, firstBlock = 1)).sentences
+
+        assertTrue("본문 문장에 부제가 붙었다: $sentences", looseBodySentences.all { it in sentences })
+    }
+
+    @Test
+    fun `줄 오른쪽 끝이 OCR 상자 흔들림만큼 짧아도 줄이 차서 넘어간 문장은 잇는다`() {
+        // 양쪽 맞춤 본문의 앞 줄 오른쪽 끝이 다음 줄보다 2px 짧게 잡혔다(1158 < 1160). 줄 사이 18px > 한계 17.5px.
+        val lines = listOf(
+            line("When the library opens in the morning, the small robot waits by the door and", 100, 100, 1158, 125),
+            line("says hello to every child who comes in to read a book with", 100, 143, 1160, 168),
+            line("it before school starts.", 100, 186, 420, 211)
+        )
+
+        assertEquals(
+            listOf(
+                "When the library opens in the morning, the small robot waits by the door and says hello to every child who " +
+                    "comes in to read a book with it before school starts."
+            ),
+            OcrPostProcessor.process(lines).sentences
+        )
+    }
+
+    /** 줄 간격이 넓은 본문 두 문단(높이 25, 문단 안 줄 사이 17px, 문단 사이 38px). 문단마다 블록이 다르다. */
+    private fun looseBody(
+        top: Int,
+        firstBlock: Int,
+        lastText: String = "turn standing on the outside of the group, and then it moves back to the warm middle.",
+        lastRight: Int = 1100
+    ) = listOf(
+        line("Every winter, thousands of emperor penguins walk across the frozen sea to reach their", 100, top, 1100, top + 25, firstBlock),
+        line("nesting grounds. Scientists say that more birds arrived this year than last year.", 100, top + 42, 1000, top + 67, firstBlock),
+        line(
+            "The penguins huddle together to stay warm when the wind blows hard. Each bird takes a",
+            100, top + 105, 1100, top + 130, firstBlock + 1
+        ),
+        line(lastText, 100, top + 147, lastRight, top + 172, firstBlock + 1)
+    )
+
+    private val looseBodySentences = listOf(
+        "Every winter, thousands of emperor penguins walk across the frozen sea to reach their nesting grounds.",
+        "Scientists say that more birds arrived this year than last year.",
+        "The penguins huddle together to stay warm when the wind blows hard.",
+        "Each bird takes a turn standing on the outside of the group, and then it moves back to the warm middle."
+    )
+
     private fun line(text: String, left: Int, top: Int, right: Int, bottom: Int, block: Int = 0) =
         OcrLine(text, left, top, right, bottom, block)
 }

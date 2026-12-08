@@ -1,9 +1,24 @@
+import java.util.Properties
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.android)
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.kotlin.serialization)
     alias(libs.plugins.ksp)
+}
+
+/*
+ * 릴리스 서명 키 설정 파일. 저장소가 공개라서 키 파일의 자리·비밀번호·별칭은 저장소 안 어디에도 적지 않는다.
+ * 개발자 PC의 ~/.gradle/gradle.properties에 Gradle 속성 ttobakKeystoreProperties로 이 파일의 경로를 두고,
+ * 파일에는 storeFile·storePassword·keyAlias·keyPassword를 적는다. storeFile이 상대 경로면 이 파일이 있는 폴더 기준이다.
+ * 경로는 /로 쓴다(properties 파일에서 \는 이스케이프 문자다). 파일은 UTF-8로 읽는다.
+ * 속성이 없거나 파일이 없으면 null이고, 릴리스를 서명하지 않고 만든다(CI·다른 PC에서도 빌드는 된다).
+ */
+val releaseKeystorePropertiesFile: File? = providers.gradleProperty("ttobakKeystoreProperties").orNull?.let { path ->
+    file(path).takeIf { it.isFile }.also {
+        if (it == null) logger.warn("ttobakKeystoreProperties가 가리키는 파일이 없어 릴리스를 서명하지 않는다.")
+    }
 }
 
 android {
@@ -24,19 +39,34 @@ android {
         resourceConfigurations += listOf("ko", "en")
     }
 
+    signingConfigs {
+        releaseKeystorePropertiesFile?.let { propertiesFile ->
+            val keystore = Properties().apply { propertiesFile.reader(Charsets.UTF_8).use { load(it) } }
+            fun value(key: String): String = keystore.getProperty(key)?.takeIf { it.isNotBlank() }
+                ?: throw GradleException("서명 키 설정 파일(ttobakKeystoreProperties)에 $key 값이 없다.")
+            create("release") {
+                storeFile = propertiesFile.parentFile.resolve(value("storeFile"))
+                storePassword = value("storePassword")
+                keyAlias = value("keyAlias")
+                keyPassword = value("keyPassword")
+            }
+        }
+    }
+
     buildTypes {
         debug {
             isMinifyEnabled = false
         }
         release {
-            // v1.0은 초기 비공개 테스트 안정성을 위해 R8 축소를 끈다.
-            // (규칙은 proguard-rules.pro에 준비되어 있어 켜면 그대로 적용된다)
-            isMinifyEnabled = false
-            isShrinkResources = false
+            // R8로 코드를 줄이고 이름을 바꾸며, 쓰지 않는 리소스를 뺀다. 리플렉션으로 닿는 것을 무엇이 지키는지는 proguard-rules.pro에 적었다.
+            isMinifyEnabled = true
+            isShrinkResources = true
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
+            // 서명 키 설정 파일이 없으면 null: 서명하지 않은 APK가 나온다.
+            signingConfig = signingConfigs.findByName("release")
         }
     }
 
@@ -116,6 +146,9 @@ dependencies {
     testImplementation(libs.robolectric)
     testImplementation(libs.androidx.test.core)
     testImplementation(libs.kotlinx.coroutines.test)
+    // 화면이 재생기·내비게이션 상태를 지켜보는지를 Robolectric에서 Compose로 시험한다.
+    testImplementation(platform(libs.androidx.compose.bom))
+    testImplementation(libs.androidx.ui.test.junit4)
     androidTestImplementation(libs.androidx.junit)
     androidTestImplementation(libs.androidx.espresso.core)
     androidTestImplementation(platform(libs.androidx.compose.bom))

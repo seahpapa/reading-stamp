@@ -56,7 +56,11 @@ class AudioPlayerManager(private val context: Context) {
     private val _errorMessage = MutableStateFlow<String?>(null)
     val errorMessage: StateFlow<String?> = _errorMessage.asStateFlow()
 
-    fun isCurrent(file: File?): Boolean =
+    /**
+     * [file]이 재생기에 든 파일인가. StateFlow의 value를 바로 읽으므로 Compose가 지켜보지 않는다. 그래서 화면에서는 쓰지 않고
+     * `collectPlayback`(ui.components)으로 읽는다(작업 15 기기 확인 F1).
+     */
+    private fun isCurrent(file: File?): Boolean =
         file != null && _currentPath.value == file.absolutePath
 
     /** 재생 오류 안내를 닫을 때 사용한다. */

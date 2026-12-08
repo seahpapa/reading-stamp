@@ -24,6 +24,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -36,6 +37,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.syntaxerror.readingstamp.media.AudioPlayerManager
 import java.io.File
+import kotlinx.coroutines.flow.StateFlow
 
 @Composable
 fun rememberAudioPlayerManager(): AudioPlayerManager {
@@ -79,6 +81,57 @@ fun PlayPauseButton(
     }
 }
 
+/** 재생기 하나가 파일 하나를 재생하는 상태(화면에 그릴 값). 그 파일이 재생기에 든 파일이 아니면 모두 처음 값이다. */
+@Immutable
+data class FilePlayback(
+    val isCurrent: Boolean = false,
+    val isPlaying: Boolean = false,
+    val positionMs: Long = 0L,
+    val durationMs: Long = 0L
+)
+
+/**
+ * 재생기 [player]가 [file]을 재생하는 상태를 화면에서 읽는다. 재생기의 네 값(든 파일·재생 중·위치·길이)을 늘 모두 Compose가 지켜보는
+ * 상태로 읽은 뒤에 고르므로, 재생을 시작하거나 ±5초로 옮기면 다시 그린다.
+ *
+ * 화면에서 [AudioPlayerManager.isCurrent]처럼 StateFlow의 value를 바로 읽으면 Compose가 지켜보지 않는다. 그 값이 거짓인 동안 `&&` 뒤의
+ * 상태를 읽지 않으면 재생 전 화면은 재생기의 어느 값도 지켜보지 않아, 재생이 시작돼도 다시 그리지 않았다(작업 15 기기 확인 F1:
+ * 소리는 나는데 "▶ 재생"·00:00·막대 그대로, [+5초]도 그대로).
+ */
+@Composable
+fun collectPlayback(player: AudioPlayerManager, file: File?): FilePlayback =
+    collectPlayback(file, player.currentPath, player.isPlaying, player.positionMs, player.durationMs)
+
+@Composable
+internal fun collectPlayback(
+    file: File?,
+    currentPath: StateFlow<String?>,
+    isPlaying: StateFlow<Boolean>,
+    positionMs: StateFlow<Long>,
+    durationMs: StateFlow<Long>
+): FilePlayback {
+    val path by currentPath.collectAsStateWithLifecycle()
+    val playing by isPlaying.collectAsStateWithLifecycle()
+    val position by positionMs.collectAsStateWithLifecycle()
+    val duration by durationMs.collectAsStateWithLifecycle()
+    // 넷을 모두 읽은 다음에 고른다. 어느 값이 바뀌어도 다시 그린다.
+    return filePlayback(file, path, playing, position, duration)
+}
+
+/** 재생기 값에서 [file]의 재생 상태를 고른다. [currentPath]가 [file]이 아니면 처음 값이다. */
+private fun filePlayback(
+    file: File?,
+    currentPath: String?,
+    isPlaying: Boolean,
+    positionMs: Long,
+    durationMs: Long
+): FilePlayback =
+    if (file != null && currentPath == file.absolutePath) {
+        FilePlayback(isCurrent = true, isPlaying = isPlaying, positionMs = positionMs, durationMs = durationMs)
+    } else {
+        FilePlayback()
+    }
+
 /** 재생 진행률 + 시간 표시. */
 @Composable
 fun AudioScrubber(
@@ -86,12 +139,10 @@ fun AudioScrubber(
     file: File?,
     modifier: Modifier = Modifier
 ) {
-    val position by player.positionMs.collectAsStateWithLifecycle()
-    val duration by player.durationMs.collectAsStateWithLifecycle()
+    val playback = collectPlayback(player, file)
     val errorMessage by player.errorMessage.collectAsStateWithLifecycle()
-    val isCurrent = file != null && player.isCurrent(file)
-    val total = if (isCurrent) duration else 0L
-    val pos = if (isCurrent) position else 0L
+    val total = playback.durationMs
+    val pos = playback.positionMs
     val fraction = if (total > 0L) (pos.toFloat() / total).coerceIn(0f, 1f) else 0f
 
     Column(modifier = modifier.fillMaxWidth()) {

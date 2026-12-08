@@ -44,7 +44,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.syntaxerror.readingstamp.media.AudioPlayerManager
 import com.syntaxerror.readingstamp.media.recording.RecorderHubOwner
 import com.syntaxerror.readingstamp.media.recording.RecordingPhase
@@ -312,8 +311,7 @@ private fun StoppedControls(
     onRetake: (() -> Unit)?,
     onDiscard: (() -> Unit)?
 ) {
-    val playing by player.isPlaying.collectAsStateWithLifecycle()
-    val previewPlaying = playing && preview != null && player.isCurrent(preview)
+    val previewPlaying = collectPlayback(player, preview).isPlaying
     if (preview != null) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Surface(

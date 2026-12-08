@@ -93,6 +93,12 @@ object OcrPostProcessor {
     /** 문단으로 묶을 세로 간격 한계 = 중앙값 줄 높이 × 이 값. */
     const val PARAGRAPH_GAP_FACTOR = 0.7f
 
+    /**
+     * 같은 블록의 앞 줄이 줄이 차서 다음 줄로 넘어갔는지 볼 때(R51), 앞 줄 오른쪽 끝이 다음 줄보다 (줄 높이 중앙값 × 이 값)만큼
+     * 짧아도 봐준다. OCR 상자 오른쪽 끝의 1~2px 흔들림이다(줄 높이 25px면 2.5px). 사진이 크면 줄 높이와 함께 커진다.
+     */
+    const val WRAP_RIGHT_TOLERANCE = 0.1f
+
     /** 두 블록이 가로로 좁은 쪽 폭의 이 비율 이상 겹치면 같은 단이다. */
     const val SAME_COLUMN_OVERLAP = 0.5f
 
@@ -331,7 +337,9 @@ object OcrPostProcessor {
      * 순서다. 그래서 두 단 지면도 왼쪽 단을 끝까지 읽은 뒤 오른쪽 단을 읽고, 두 단 위의 넓은 제목·첫 문단이 두 단을
      * 한 단으로 묶어 버리지 않는다.
      *
-     * 앞 줄과의 세로 간격이 (남은 줄 높이 중앙값 × 0.7) 이내이고 가로로 겹치면 같은 문단이다. 기사 본문이 사진을 감싸며
+     * 앞 줄과의 세로 간격이 (남은 줄 높이 중앙값 × 0.7) 이내이고 가로로 겹치면 같은 문단이다. 그보다 넓어도 같은 블록 안에서 앞 줄이
+     * 줄이 차서 넘어갔고(다음 줄만큼 오른쪽까지 간다) 문장이 끝나지 않았으면, 같은 크기의 줄을 빈칸이 줄 높이만큼일 때까지 잇는다
+     * ([continuesWrappedSentence], 블록 안에서만). 기사 본문이 사진을 감싸며
      * 첫 줄만 오른쪽에서 시작해도, 아래 넓은 줄과 가로로 겹치므로 한 문단으로 이어진다.
      * 문단은 블록 안에서 묶는다. 블록이 바뀌는 곳에서는 앞 블록의 마지막 줄이 문장을 끝내지 않았을 때만 앞 문단을 잇는다.
      * 사진을 감싸느라 ML Kit이 한 문단을 두 블록으로 나눠도 문장이 끊기지 않게 하려는 것이다. 단에서 단으로 넘어가는 곳은
@@ -353,7 +361,10 @@ object OcrPostProcessor {
                 val run = runs.lastOrNull()
                 val paragraph = run?.lastOrNull()
                 val previous = paragraph?.lastOrNull()
-                if (run == null || paragraph == null || previous == null || !spacing.continues(previous, line)) {
+                // 넓은 줄 간격을 넘어 문장을 잇는 것은 블록 안 둘째 줄부터만(R51).
+                if (run == null || paragraph == null || previous == null ||
+                    !(spacing.continues(previous, line) || (index > 0 && continuesWrappedSentence(previous, line, spacing)))
+                ) {
                     runs.add(mutableListOf(mutableListOf(line)))
                 } else if (index > 0 || !closesSentence(previous, line)) {
                     paragraph.add(line)
@@ -363,6 +374,30 @@ object OcrPostProcessor {
             }
         }
         return runs
+    }
+
+    /**
+     * 같은 블록 안에서 줄이 차서 넘어간 문장을 잇는다(R51). 줄 사이가 문단 간격 한계([LineSpacing.continues])보다 넓어도 아래를 모두
+     * 만족하면 [line]은 [previous]의 문장을 잇는다. [paragraphRuns]는 블록의 둘째 줄부터만 부른다(블록 첫 줄에는 쓰지 않는다).
+     * - [previous]가 문장을 끝내지 않았다([closesSentence]).
+     * - [previous]가 [line]만큼 오른쪽까지 간다(줄이 차서 넘어갔다). 오른쪽 끝의 OCR 흔들림은 [WRAP_RIGHT_TOLERANCE]만큼 봐준다.
+     * - [line]이 바로 아래에서 가로로 겹치고, 사이 빈칸이 높은 줄의 높이 이하다(빈 줄 하나가 들어갈 만큼 떨어지지 않았다).
+     * - 두 줄의 글씨 크기가 같다(높은 줄이 낮은 줄의 [HeadlineFinder.LARGE_RATIO]배 미만).
+     *
+     * 줄 간격이 넓은 쪽(글씨 크기의 1.5배쯤)에서는 같은 문단 안의 줄 사이가 줄 높이의 0.7배 안팎이라, 아래로 튀어나온 글자가 없는 줄이
+     * 섞여 줄 높이 중앙값이 낮아지면 한계를 넘는다. 그러면 문단 끝 줄이 따로 떨어져 "…Teachers say the" / "students are reading …"
+     * 문장을 잃었다(작업 15 기기 확인 F3). 블록 첫 줄이나 오른쪽 끝이 짧은 줄 아래까지 이으면 마침표 없는 바이라인·사진 설명·출처·부제
+     * 줄이 본문 문장 앞뒤에 붙으므로 줄이 찬 곳에서만 잇는다. 블록이 바뀌는 곳은 지금처럼 문단 간격 한계로만 잇는다(R35a).
+     */
+    private fun continuesWrappedSentence(previous: OcrLine, line: OcrLine, spacing: LineSpacing): Boolean {
+        val gap = line.top - previous.bottom
+        val taller = maxOf(previous.height, line.height)
+        val shorter = minOf(previous.height, line.height)
+        return gap in 0..taller &&
+            taller < HeadlineFinder.LARGE_RATIO * shorter &&
+            line.horizontalOverlap(previous) > 0 &&
+            previous.right >= line.right - spacing.wrapTolerance &&
+            !closesSentence(previous, line)
     }
 
     /** 줄을 블록으로 모아 읽는 순서(띠·구역은 위부터, 구역 안의 단은 왼쪽부터)로 놓는다. 블록 안의 줄은 (top, left) 순서. */
@@ -417,6 +452,9 @@ object OcrPostProcessor {
     /** 줄 높이 중앙값으로 정한 문단 간격. */
     private class LineSpacing(private val medianHeight: Float) {
         private val maxGap = medianHeight * PARAGRAPH_GAP_FACTOR
+
+        /** 줄이 차서 넘어간 줄인지 볼 때 오른쪽 끝에서 봐주는 OCR 흔들림(px). 줄 높이 중앙값 × [WRAP_RIGHT_TOLERANCE]. */
+        val wrapTolerance = medianHeight * WRAP_RIGHT_TOLERANCE
 
         /** [line]이 [previous] 바로 아래에서 이어진다: 세로 간격이 한계 안이고 가로로 겹친다. */
         fun continues(previous: OcrLine, line: OcrLine): Boolean {

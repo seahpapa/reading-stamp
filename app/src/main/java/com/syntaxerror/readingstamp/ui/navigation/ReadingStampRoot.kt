@@ -238,9 +238,6 @@ private fun RoleNavigation(
     val navController = rememberNavController()
     val snackbarHostState = remember { SnackbarHostState() }
 
-    val backStackEntry by navController.currentBackStackEntryAsState()
-    val currentRoute = backStackEntry?.destination?.route
-
     val childId = settings.activeChildId
     val pendingCountFlow = remember(childId) {
         if (childId == null) flowOf(0) else app.repository.observePendingCount(childId)
@@ -254,28 +251,10 @@ private fun RoleNavigation(
 
     val tabs = remember(role, pendingCount) { buildTabs(role, pendingCount) }
 
-    fun go(route: String) {
-        if (currentRoute != route) {
-            navController.navigate(route) {
-                popUpTo(navController.graph.findStartDestination().id) { saveState = true }
-                launchSingleTop = true
-                restoreState = true
-            }
-        }
-    }
-
     Scaffold(
         containerColor = Canvas,
         snackbarHost = { SnackbarHost(snackbarHostState) },
-        bottomBar = {
-            if (currentRoute in tabs.map { it.route }) {
-                ReadingBottomBar(
-                    tabs = tabs,
-                    currentRoute = currentRoute,
-                    onSelect = ::go
-                )
-            }
-        }
+        bottomBar = { RoleBottomBar(navController = navController, tabs = tabs) }
     ) { innerPadding ->
         CompositionLocalProvider(LocalViewModelStoreOwner provides roleOwner) {
             NavHost(
@@ -302,7 +281,7 @@ private fun RoleNavigation(
                             viewModel = homeViewModel,
                             snackbarHostState = snackbarHostState,
                             childMode = true,
-                            onOpenCalendar = { go(NavigationPlan.CALENDAR) },
+                            onOpenCalendar = { navController.navigateToTab(NavigationPlan.CALENDAR) },
                             onOpenDetail = { id -> navController.navigate(NavigationPlan.detail(id)) },
                             onOpenWords = { navController.navigate(NavigationPlan.WORDS) { launchSingleTop = true } },
                             onSwitchToParent = unlockViewModel::open
@@ -392,7 +371,7 @@ private fun RoleNavigation(
         RecordingRecovery(
             recorder = app.recorder,
             snackbarHostState = snackbarHostState,
-            onOpenToday = { go(NavigationPlan.HOME) },
+            onOpenToday = { navController.navigateToTab(NavigationPlan.HOME) },
             onOpenSession = { id -> navController.navigate(NavigationPlan.detail(id)) }
         )
     }
@@ -470,7 +449,38 @@ private fun RecordingRecovery(
     )
 }
 
-private fun buildTabs(role: UserRole, pendingCount: Int): List<BottomTab> =
+/** 아래 탭. 지금 화면이 탭 화면일 때만 보인다. 누르면 그 탭으로 간다([navigateToTab]). */
+@Composable
+internal fun RoleBottomBar(navController: NavController, tabs: List<BottomTab>) {
+    val backStackEntry by navController.currentBackStackEntryAsState()
+    val currentRoute = backStackEntry?.destination?.route
+    if (currentRoute in tabs.map { it.route }) {
+        ReadingBottomBar(
+            tabs = tabs,
+            currentRoute = currentRoute,
+            onSelect = navController::navigateToTab
+        )
+    }
+}
+
+/**
+ * 탭 화면 [route]로 간다. 이미 그 화면이면 아무것도 하지 않는다. 시작 탭 위의 화면을 덜어 내되 상태는 남겨 두고, 같은 화면을 두 번
+ * 쌓지 않으며, 남겨 둔 탭이면 되살린다. 아래 탭, 아이 홈의 달력 입구, 저장 안 된 녹음 창이 쓴다.
+ *
+ * 지금 화면은 부른 그때 내비게이션에서 읽는다. 전에는 화면을 그릴 때의 경로를 담은 지역 함수의 참조(`::go`)를 아래 탭에 넘겼다.
+ * Kotlin은 담은 값이 달라도 같은 지역 함수의 참조를 같다고 보고, Compose는 인자가 같으니 탭의 클릭 처리를 처음 만든 것으로 계속 썼다.
+ * 그래서 시작 탭의 경로가 남아, 다른 탭에서 시작 탭을 누르면 "이미 그 화면"으로 보고 가지 않았다(작업 15 기기 확인 F2).
+ */
+internal fun NavController.navigateToTab(route: String) {
+    if (currentDestination?.route == route) return
+    navigate(route) {
+        popUpTo(graph.findStartDestination().id) { saveState = true }
+        launchSingleTop = true
+        restoreState = true
+    }
+}
+
+internal fun buildTabs(role: UserRole, pendingCount: Int): List<BottomTab> =
     NavigationPlan.tabsFor(role).map { plan ->
         BottomTab(
             route = plan.route,

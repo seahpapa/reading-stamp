@@ -12,6 +12,8 @@ app/build
 app/release
 *.keystore
 !debug.keystore
+*.jks
+keystore.properties
 
 # Local SDK metadata
 .android/
