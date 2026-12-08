@@ -131,6 +131,7 @@ fun DetailScreen(
     viewModel: DetailViewModel,
     snackbarHostState: SnackbarHostState,
     childMode: Boolean = false,
+    familyMode: Boolean = false,
     onBack: () -> Unit
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -166,7 +167,7 @@ fun DetailScreen(
         }
     }
 
-    // ---------------------------------------------------------------- 다시 녹음(아이 화면)
+    // ---------------------------------------------------------------- 다시 녹음(아이 화면·가족 화면)
     val recording by viewModel.recording.collectAsStateWithLifecycle()
     val rerecord = rememberRerecordState(
         viewModel = viewModel,
@@ -199,7 +200,7 @@ fun DetailScreen(
                 color = TextMain,
                 modifier = Modifier.weight(1f)
             )
-            // 아이 화면에서는 확인 전 기록만 지울 수 있어(설계 6.9) 그때만 메뉴를 보인다. 부모 화면에서는 늘 보인다.
+            // 아이 화면에서는 확인 전 기록만 지울 수 있어(설계 6.9) 그때만 메뉴를 보인다. 부모 화면과 가족 화면에서는 늘 보인다.
             if (session != null && (!childMode || ReviewLoop.canChildDelete(session))) {
                 Box {
                     IconButton(onClick = { showMenu = true }) {
@@ -244,7 +245,7 @@ fun DetailScreen(
                         description = "이미 삭제된 기록일 수 있어요."
                     )
                     // 이 기록에 다시 녹음하던 것이 남아 있으면 마저 끝내거나 버릴 수 있게 한다. 저장하면 오늘 새 기록이 된다.
-                    if (childMode && rerecord.ownsRecording) {
+                    if ((childMode || familyMode) && rerecord.ownsRecording) {
                         RerecordCard(
                             rerecord = rerecord,
                             player = viewModel.previewPlayer,
@@ -433,32 +434,7 @@ fun DetailScreen(
 
             if (childMode) {
                 item { ChildConfirmCard(session = session) }
-                item {
-                    when {
-                        // 이 기록에 다시 녹음하는 중이면(확인된 뒤라도) 마저 끝내거나 버릴 수 있다. 그 사이 확인된 기록이면
-                        // 저장하면 오늘 새 기록이 되고, [다시 녹음]은 달지 않는다.
-                        rerecord.ownsRecording -> RerecordCard(
-                            rerecord = rerecord,
-                            player = viewModel.previewPlayer,
-                            saving = state.isSaving,
-                            savesAsNewRecord = !ReviewLoop.canRerecord(session)
-                        )
-
-                        !ReviewLoop.canRerecord(session) -> ReRecordLockedCard()
-                        rerecord.otherRecording -> SectionCard {
-                            SectionTitle(title = "녹음 다시 올리기")
-                            Spacer(Modifier.height(10.dp))
-                            RecordingElsewhereNotice(text = "다른 녹음이 진행 중이에요. 그 녹음을 마친 뒤에 다시 올릴 수 있어요.")
-                        }
-
-                        else -> RerecordCard(
-                            rerecord = rerecord,
-                            player = viewModel.previewPlayer,
-                            saving = state.isSaving,
-                            savesAsNewRecord = false
-                        )
-                    }
-                }
+                item { RerecordSection(session = session, rerecord = rerecord, state = state, viewModel = viewModel) }
             } else {
             item {
                 SectionCard {
@@ -549,6 +525,10 @@ fun DetailScreen(
                     }
                 }
             }
+                // 가족 화면은 부모 확인 카드 아래에 아이의 '녹음 다시 올리기'를 이어서 그린다. 부모 화면은 녹음을 열지 않아 그리지 않는다.
+                if (familyMode) {
+                    item { RerecordSection(session = session, rerecord = rerecord, state = state, viewModel = viewModel) }
+                }
             }
 
             if (!session.extractedText.isNullOrBlank()) {
@@ -696,6 +676,7 @@ fun DetailScreen(
                         showDeleteConfirm = false
                         player.stop()
                         // 아이 화면(childMode)에는 확인 전 기록에만 메뉴가 있다. 저장소도 아이의 확인된 기록 지우기는 거절한다.
+                        // 가족 화면은 childMode가 false라서 메뉴가 늘 보이고 부모처럼 지운다.
                         viewModel.deleteSession(byParent = !childMode) { onBack() }
                     }
                 ) { Text("지우기") }
@@ -1091,6 +1072,43 @@ private fun rememberRerecordState(
         onRetake = { withMic(MIC_RETAKE) },
         onDiscard = viewModel::discardRerecord
     )
+}
+
+/**
+ * 상세의 '녹음 다시 올리기' 자리. 아이 화면은 확인 안내 카드 아래에, 가족 화면은 부모 확인 카드 아래에 그린다.
+ * 이 기록에 다시 녹음하는 중이면 그 카드, 확인된 기록이면 잠긴 안내, 다른 녹음이 진행 중이면 그 안내, 아니면 새로 시작하는 카드다.
+ */
+@Composable
+private fun RerecordSection(
+    session: ReadingSession,
+    rerecord: RerecordState,
+    state: DetailUiState,
+    viewModel: DetailViewModel
+) {
+    when {
+        // 이 기록에 다시 녹음하는 중이면(확인된 뒤라도) 마저 끝내거나 버릴 수 있다. 그 사이 확인된 기록이면
+        // 저장하면 오늘 새 기록이 되고, [다시 녹음]은 달지 않는다.
+        rerecord.ownsRecording -> RerecordCard(
+            rerecord = rerecord,
+            player = viewModel.previewPlayer,
+            saving = state.isSaving,
+            savesAsNewRecord = !ReviewLoop.canRerecord(session)
+        )
+
+        !ReviewLoop.canRerecord(session) -> ReRecordLockedCard()
+        rerecord.otherRecording -> SectionCard {
+            SectionTitle(title = "녹음 다시 올리기")
+            Spacer(Modifier.height(10.dp))
+            RecordingElsewhereNotice(text = "다른 녹음이 진행 중이에요. 그 녹음을 마친 뒤에 다시 올릴 수 있어요.")
+        }
+
+        else -> RerecordCard(
+            rerecord = rerecord,
+            player = viewModel.previewPlayer,
+            saving = state.isSaving,
+            savesAsNewRecord = false
+        )
+    }
 }
 
 /**

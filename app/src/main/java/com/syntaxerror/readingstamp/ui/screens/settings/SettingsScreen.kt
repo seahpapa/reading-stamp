@@ -89,8 +89,9 @@ import com.syntaxerror.readingstamp.util.FileStore
 import kotlinx.coroutines.launch
 
 /**
- * 부모 화면의 설정. 부모 화면은 부모 PIN으로만 열리므로 여기서는 다시 묻지 않는다.
+ * 부모 화면과 가족 화면의 설정. 부모 화면은 부모 PIN으로만 열리므로 여기서는 다시 묻지 않는다.
  * [pinChange]는 '부모 PIN 바꾸기' 창, [onSwitchToChild]는 '아이 화면으로'(바로 아이 화면)다.
+ * [parentGate]가 false(부모 문이 꺼진 가족 화면)면 PIN도 아이 화면도 없으므로 그 두 줄과 [PinChangeDialog]를 그리지 않는다.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -98,6 +99,7 @@ fun SettingsScreen(
     viewModel: SettingsViewModel,
     pinChange: PinChangeViewModel,
     snackbarHostState: SnackbarHostState,
+    parentGate: Boolean = true,
     onSwitchToChild: () -> Unit
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -281,18 +283,21 @@ fun SettingsScreen(
                         )
                     }
                 )
-                ListRow(
-                    title = "부모 PIN 바꾸기",
-                    subtitle = "부모 화면을 여는 PIN을 바꿔요 · 복구 코드는 그대로",
-                    status = "바꾸기",
-                    onClick = pinChange::open
-                )
-                ListRow(
-                    title = "아이 화면으로",
-                    subtitle = "아이에게 건네기 전에 눌러요 · 부모 화면은 PIN으로 다시 열어요",
-                    status = "전환",
-                    onClick = onSwitchToChild
-                )
+                // 부모 PIN 바꾸기와 아이 화면 전환은 부모 문이 있을 때만 쓴다(가족 화면에는 둘 다 없다).
+                if (parentGate) {
+                    ListRow(
+                        title = "부모 PIN 바꾸기",
+                        subtitle = "부모 화면을 여는 PIN을 바꿔요 · 복구 코드는 그대로",
+                        status = "바꾸기",
+                        onClick = pinChange::open
+                    )
+                    ListRow(
+                        title = "아이 화면으로",
+                        subtitle = "아이에게 건네기 전에 눌러요 · 부모 화면은 PIN으로 다시 열어요",
+                        status = "전환",
+                        onClick = onSwitchToChild
+                    )
+                }
                 ListRow(
                     title = "기록 백업 파일 내보내기",
                     subtitle = "기기 파일로 ZIP 내보내기 (무료)",
@@ -486,7 +491,9 @@ fun SettingsScreen(
         )
     }
 
-    PinChangeDialog(viewModel = pinChange)
+    if (parentGate) {
+        PinChangeDialog(viewModel = pinChange)
+    }
 }
 
 /**

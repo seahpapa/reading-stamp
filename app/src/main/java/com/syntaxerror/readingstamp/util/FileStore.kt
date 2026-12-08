@@ -20,8 +20,8 @@ import kotlin.random.Random
  * (`files/photos_orig/<바탕>.<확장자>`)은 이 기기에만 두어 글자 인식에 쓴다. 둘은 이름의 바탕이 같다([photoBaseName]).
  * 원본은 백업에 넣지 않고 90일 뒤 지운다(ReadingRepository.deleteOldOriginals).
  *
- * 공유할 때 만든 녹음 사본(.m4a)은 캐시의 공유 폴더(`cache/share/`, [shareDir])에 둔다. 다음 공유 때 비우고, 앱을 켤 때는
- * 1시간이 지난 것만 지운다.
+ * 공유할 때 만든 파일(녹음 사본 .m4a, 요약 그림 카드 PNG)은 캐시의 공유 폴더(`cache/share/`, [shareDir])에 둔다. 다음 공유 때 비우고,
+ * 앱을 켤 때는 1시간이 지난 것만 지운다.
  */
 class FileStore(private val context: Context) {
 
@@ -50,8 +50,8 @@ class FileStore(private val context: Context) {
     val takesDir: File get() = File(context.filesDir, DIR_TAKES)
 
     /**
-     * 공유하려고 만든 녹음 사본(.m4a)을 두는 곳(`cache/share/`). 다음 공유 때 비우고([clearShareDir]), 앱을 켤 때는 1시간이
-     * 지난 것만 지운다([deleteOldShareFiles]).
+     * 공유하려고 만든 파일(녹음 사본 .m4a, 요약 그림 카드 PNG)을 두는 곳(`cache/share/`). 다음 공유 때 비우고([clearShareDir]),
+     * 앱을 켤 때는 1시간이 지난 것만 지운다([deleteOldShareFiles]).
      */
     val shareDir: File get() = shareDirectory
 
@@ -280,9 +280,10 @@ class FileStore(private val context: Context) {
     }
 
     /**
-     * 공유 폴더에서 [nowMs] 기준으로 1시간([SHARE_FILE_MAX_AGE_MS])이 지난 사본만 지운다. 앱을 켤 때 쓴다.
-     * 방금 한 공유의 사본은 남긴다. 받는 앱(카톡 등)이 사본을 읽기 전에 시스템이 이 앱을 끝내면, 그 앱이 사본을 읽으려 할 때
-     * 이 앱이 다시 켜진다. 그때 폴더를 다 비우면 공유에서 녹음이 빠진다. 지우지 못한 파일은 남기고 밖으로 던지지 않는다.
+     * 공유 폴더(녹음 사본·요약 카드)에서 [nowMs] 기준으로 1시간([SHARE_FILE_MAX_AGE_MS])이 지난 파일만 지운다. 앱을 켤 때 쓴다.
+     * 방금 한 공유의 파일은 남긴다. 받는 앱(카톡 등)이 파일을 읽기 전에 시스템이 이 앱을 끝내면, 그 앱이 파일을 읽으려 할 때
+     * 이 앱이 다시 켜진다. 그때 폴더를 다 비우면 공유에서 녹음 사본이나 요약 카드가 빠진다. 지우지 못한 파일은 남기고 밖으로
+     * 던지지 않는다.
      */
     fun deleteOldShareFiles(nowMs: Long = System.currentTimeMillis()) {
         shareDirectory.listFiles()?.forEach { file ->

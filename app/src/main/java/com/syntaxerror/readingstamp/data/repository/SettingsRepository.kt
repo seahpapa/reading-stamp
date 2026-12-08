@@ -17,7 +17,9 @@ data class AppSettings(
     val speechRate: Float = 0.85f,
     val reminderEnabled: Boolean = false,
     val reminderHour: Int = 19,
-    val reminderMinute: Int = 30
+    val reminderMinute: Int = 30,
+    /** 부모 문을 끈 판(1.3.1)에서 처음 시작의 아이 등록을 끝냈는지. 한 번 true가 되면 다시 묻지 않는다. */
+    val familySetupDone: Boolean = false
 ) {
     val speechLocale: Locale
         get() = voiceLocale.toLocale()
@@ -63,7 +65,8 @@ class SettingsRepository(context: Context) {
         speechRate = prefs.getFloat(KEY_SPEECH_RATE, 0.85f),
         reminderEnabled = prefs.getBoolean(KEY_REMINDER_ENABLED, false),
         reminderHour = prefs.getInt(KEY_REMINDER_HOUR, 19),
-        reminderMinute = prefs.getInt(KEY_REMINDER_MINUTE, 30)
+        reminderMinute = prefs.getInt(KEY_REMINDER_MINUTE, 30),
+        familySetupDone = prefs.getBoolean(KEY_FAMILY_SETUP_DONE, false)
     )
 
     private fun update(block: (AppSettings) -> AppSettings) {
@@ -79,6 +82,7 @@ class SettingsRepository(context: Context) {
             putBoolean(KEY_REMINDER_ENABLED, next.reminderEnabled)
             putInt(KEY_REMINDER_HOUR, next.reminderHour)
             putInt(KEY_REMINDER_MINUTE, next.reminderMinute)
+            putBoolean(KEY_FAMILY_SETUP_DONE, next.familySetupDone)
             apply()
         }
         _settings.value = next
@@ -101,6 +105,9 @@ class SettingsRepository(context: Context) {
         it.copy(reminderHour = hour, reminderMinute = minute)
     }
 
+    /** 부모 문을 끈 판에서 처음 시작의 아이 등록을 마쳤다고 적는다. 되돌리는 길은 없다. */
+    fun markFamilySetupDone() = update { it.copy(familySetupDone = true) }
+
     private companion object {
         const val PREFS_NAME = "readingstamp_settings"
         /** 지금 아이의 id(UUID 문자열). 아직 정하지 않았으면 키가 없다. */
@@ -112,6 +119,8 @@ class SettingsRepository(context: Context) {
         const val KEY_REMINDER_ENABLED = "reminder_enabled"
         const val KEY_REMINDER_HOUR = "reminder_hour"
         const val KEY_REMINDER_MINUTE = "reminder_minute"
+        /** 부모 문을 끈 판(1.3.1)에서 처음 시작의 아이 등록을 끝냈는지. */
+        const val KEY_FAMILY_SETUP_DONE = "family_setup_done"
         /** 1.2까지 고른 역할(부모·아이)을 담던 옛 키. 시작할 때 지운다. */
         const val KEY_LEGACY_ROLE = "user_role"
         /**

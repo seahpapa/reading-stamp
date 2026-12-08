@@ -73,8 +73,9 @@ class ReadingStampApp : Application(), RecorderHubOwner {
         NotificationHelper.createRecordingChannel(this)
         ReminderScheduler.sync(this, settings.current())
 
-        // 공유하려고 만든 녹음 사본(cache/share/) 가운데 1시간이 지난 것만 지운다. 다 비우지 않는 까닭: 받는 앱(카톡 등)이
-        // 사본을 읽기 전에 시스템이 이 앱을 끝내면, 그 앱이 사본을 읽으려 할 때 이 앱이 다시 켜지며 여기를 지나간다.
+        // 공유하려고 만든 파일(녹음 사본·요약 카드, cache/share/) 가운데 1시간이 지난 것만 지운다. 다 비우지 않는 까닭:
+        // 받는 앱(카톡 등)이 파일을 읽기 전에 시스템이 이 앱을 끝내면, 그 앱이 파일을 읽으려 할 때 이 앱이 다시 켜지며
+        // 여기를 지나간다.
         appScope.launch { runCatching { files.deleteOldShareFiles() } }
 
         appScope.launch {

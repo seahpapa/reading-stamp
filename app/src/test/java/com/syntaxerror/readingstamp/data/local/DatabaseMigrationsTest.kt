@@ -76,6 +76,7 @@ class DatabaseMigrationsTest {
     fun `stored role and sync state values survive round trip`() {
         assertEquals(UserRole.PARENT, UserRole.fromStorage("PARENT"))
         assertEquals(UserRole.CHILD, UserRole.fromStorage("CHILD"))
+        assertEquals(UserRole.FAMILY, UserRole.fromStorage("FAMILY"))
         assertNull(UserRole.fromStorage(null))
         assertNull(UserRole.fromStorage("GUEST"))
 

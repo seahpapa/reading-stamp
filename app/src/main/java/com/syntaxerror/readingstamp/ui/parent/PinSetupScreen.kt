@@ -92,10 +92,10 @@ sealed interface PinSetupStep {
         override fun toString(): String = "ShowRecoveryCode(code=****)"
     }
 
-    /** 3. 아이 등록(별명·하루 목표·주간 목표). */
+    /** 3. 아이 등록(별명·하루 목표·주간 목표). 부모 문이 꺼져 있으면 PIN 없이 이것 하나뿐이다. */
     data object RegisterChild : PinSetupStep
 
-    /** 끝났거나 PIN이 이미 있어 건너뛰었다. 아이 홈으로 간다. */
+    /** 끝났거나 PIN이 이미 있어(부모 문이 꺼져 있으면 아이 등록을 이미 마쳤을 때도) 건너뛰었다. 아이 홈으로 간다. */
     data object Done : PinSetupStep
 }
 
@@ -117,11 +117,17 @@ data class PinSetupUiState(
  * 부모 PIN이 없으면 언제나 이 줄기부터다. 1.2에서 올린 사람도 같다. 아이 등록은 지금 아이의 값으로 미리 채운다.
  * 화면이 돌아가도 단계와 복구 코드가 남도록 ViewModel에 둔다. 복구 코드는 메모리에만 있고, [적어 두었어요]를 누르면
  * 버린다. 앱이 그 전에 끝나면 코드는 다시 볼 수 없다(PIN을 다시 만들려면 복구 코드가 필요하다).
+ *
+ * [parentGate]가 false면(무료 시험판 1.3.1) PIN과 복구 코드 단계가 없다. 아이 등록 하나로 시작하고, 마치면 설정의
+ * familySetupDone에 적어 다시 켜도 묻지 않는다. 1.3.0에서 올려 PIN이 이미 있는 기기는 이 줄기를 건너뛴다.
+ * true면 위의 1.3.0 줄기 그대로다.
  */
 class PinSetupViewModel(
     private val parentLock: ParentLock,
     private val repository: ReadingRepository,
     private val settings: SettingsRepository,
+    /** 부모 문을 쓰는지(AppFeatures.PARENT_GATE). 화면이 단계 번호를 정할 때도 읽는다. */
+    val parentGate: Boolean,
     private val io: CoroutineDispatcher = Dispatchers.IO
 ) : ViewModel() {
 
@@ -131,7 +137,16 @@ class PinSetupViewModel(
     init {
         viewModelScope.launch {
             val pinSet = withContext(io) { parentLock.isPinSet() }
-            _uiState.update { it.copy(step = if (pinSet) PinSetupStep.Done else PinSetupStep.CreatePin) }
+            when {
+                // 부모 문을 쓰면 1.3.0 그대로: PIN이 있으면 건너뛰고, 없으면 PIN 만들기부터.
+                parentGate -> _uiState.update {
+                    it.copy(step = if (pinSet) PinSetupStep.Done else PinSetupStep.CreatePin)
+                }
+                // 부모 문이 꺼져 있으면 PIN이 이미 있거나(1.3.0에서 올림) 아이 등록을 이미 마쳤을 때 건너뛴다.
+                pinSet || settings.current().familySetupDone -> _uiState.update { it.copy(step = PinSetupStep.Done) }
+                // 처음이면 PIN 없이 바로 아이 등록.
+                else -> startRegisterChild()
+            }
         }
     }
 
@@ -164,6 +179,11 @@ class PinSetupViewModel(
     /** 2단계 [적어 두었어요]: 복구 코드를 버리고 아이 등록으로 간다. 지금 아이의 값으로 칸을 채운다. */
     fun recoveryCodeWritten() {
         if (_uiState.value.step !is PinSetupStep.ShowRecoveryCode) return
+        startRegisterChild()
+    }
+
+    /** 아이 등록 단계로 가서 지금 아이를 불러와 칸을 채운다. 못 불러오면 [CHILD_LOAD_FAILED]를 보인다. */
+    private fun startRegisterChild() {
         _uiState.update { it.copy(step = PinSetupStep.RegisterChild, error = null) }
         viewModelScope.launch {
             val child = try {
@@ -200,13 +220,23 @@ class PinSetupViewModel(
         _uiState.update { it.copy(weeklyGoalDays = days) }
     }
 
-    /** 3단계 [시작하기]: 아이를 저장하고 끝낸다. 아이를 못 불러왔으면 저장 없이 끝낸다(설정에서 고칠 수 있다). */
+    /**
+     * 3단계 [시작하기]: 아이를 저장하고 끝낸다. 아이를 못 불러왔으면 저장 없이 끝낸다(설정에서 고칠 수 있다).
+     * 끝나는 두 길 모두 설정에 아이 등록을 마쳤다고 적는다. 저장하지 못해 이 단계에 머무는 길에서는 적지 않는다.
+     */
     fun finish() {
         val state = _uiState.value
         if (state.step != PinSetupStep.RegisterChild || state.busy) return
         val child = state.child
         if (child == null) {
-            if (state.error != null) _uiState.update { it.copy(step = PinSetupStep.Done, error = null) }
+            if (state.error != null) {
+                // 못 불러온 오류는 끝날 때까지 그대로 둔다(칸이 비어 있어 화면이 깜박이지 않게).
+                _uiState.update { it.copy(busy = true) }
+                viewModelScope.launch {
+                    withContext(io) { settings.markFamilySetupDone() }
+                    _uiState.update { it.copy(step = PinSetupStep.Done, busy = false, error = null) }
+                }
+            }
             return
         }
         val edited = child.copy(
@@ -224,6 +254,7 @@ class PinSetupViewModel(
             } catch (e: Exception) {
                 false
             }
+            if (saved) withContext(io) { settings.markFamilySetupDone() }
             _uiState.update {
                 if (saved) {
                     it.copy(step = PinSetupStep.Done, busy = false)
@@ -252,9 +283,10 @@ class PinSetupViewModel(
         fun factory(
             parentLock: ParentLock,
             repository: ReadingRepository,
-            settings: SettingsRepository
+            settings: SettingsRepository,
+            parentGate: Boolean
         ) = viewModelFactory {
-            initializer { PinSetupViewModel(parentLock, repository, settings) }
+            initializer { PinSetupViewModel(parentLock, repository, settings, parentGate) }
         }
     }
 }
@@ -267,8 +299,11 @@ fun PinSetupScreen(viewModel: PinSetupViewModel) {
 
     // PIN을 만드는 중(busy)과 복구 코드를 보인 뒤로는 뒤로 가기로 줄기를 벗어나지 않는다. 만드는 중에 벗어나면(API 26-30은
     // 액티비티가 끝난다) PIN은 그대로 저장되는데 복구 코드는 한 번도 보이지 못하고, 다음에 켜면 이 줄기를 건너뛴다.
+    // 아이 등록 단계는 부모 문을 쓸 때만 막는다(그때는 PIN을 이미 만든 뒤라 벗어나면 등록 없이 줄기를 건너뛴다). 부모 문이
+    // 꺼져 있으면 이 단계가 첫 화면이고 [시작하기]를 누르기 전에는 아무것도 저장하지 않으니, 뒤로 가기로 앱을 떠나도 된다.
     BackHandler(
-        enabled = state.busy || step is PinSetupStep.ShowRecoveryCode || step == PinSetupStep.RegisterChild
+        enabled = state.busy || step is PinSetupStep.ShowRecoveryCode ||
+            (step == PinSetupStep.RegisterChild && viewModel.parentGate)
     ) {}
     // 복구 코드가 보이는 동안은 스크린숏·화면 녹화·최근 앱 미리보기에 남지 않게 한다. 아이가 사진으로 코드를 보고
     // PIN을 다시 만들 수 있다.
@@ -350,10 +385,13 @@ private fun RecoveryCodeStep(code: String, onWritten: () -> Unit) {
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun RegisterChildStep(state: PinSetupUiState, viewModel: PinSetupViewModel) {
+    // 이 단계가 마지막이다. 부모 문이 꺼져 있으면 PIN·복구 코드 단계가 없어 이것 하나뿐이다(단계 표시는 숨긴다).
+    val stepCount = if (viewModel.parentGate) 3 else 1
     StepHeader(
-        number = 3,
+        number = stepCount,
         title = "아이 등록",
-        description = "아이를 부를 별명과 읽기 목표를 정해 주세요.\n나중에 설정에서 바꿀 수 있어요."
+        description = "아이를 부를 별명과 읽기 목표를 정해 주세요.\n나중에 설정에서 바꿀 수 있어요.",
+        totalSteps = stepCount
     )
     if (state.child == null && state.error == null) {
         Box(Modifier.fillMaxWidth().padding(vertical = 24.dp), contentAlignment = Alignment.Center) {
@@ -464,9 +502,11 @@ private fun Context.findActivity(): Activity? {
 }
 
 @Composable
-private fun StepHeader(number: Int, title: String, description: String? = null) {
-    Text(text = "$number / 3", style = MaterialTheme.typography.labelMedium, color = TextSub)
-    Spacer(Modifier.height(4.dp))
+private fun StepHeader(number: Int, title: String, description: String? = null, totalSteps: Int = 3) {
+    if (totalSteps > 1) {
+        Text(text = "$number / $totalSteps", style = MaterialTheme.typography.labelMedium, color = TextSub)
+        Spacer(Modifier.height(4.dp))
+    }
     Text(text = title, style = MaterialTheme.typography.headlineMedium, color = TextMain)
     if (description != null) {
         Spacer(Modifier.height(8.dp))

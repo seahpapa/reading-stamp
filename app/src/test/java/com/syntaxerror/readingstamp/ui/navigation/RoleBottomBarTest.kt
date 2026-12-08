@@ -59,6 +59,23 @@ class RoleBottomBarTest {
         assertEquals(NavigationPlan.REVIEW, currentRoute())
     }
 
+    @Test
+    fun `가족 화면 — 달력·확인하기·설정 사이를 오가고 첫 탭 오늘 리딩으로 돌아온다`() {
+        showTabs(UserRole.FAMILY)
+
+        compose.onNodeWithText("달력").performClick()
+        assertEquals(NavigationPlan.CALENDAR, currentRoute())
+        compose.onNodeWithText("확인하기").performClick()
+        assertEquals(NavigationPlan.REVIEW, currentRoute())
+        compose.onNodeWithText("설정").performClick()
+        assertEquals(NavigationPlan.SETTINGS, currentRoute())
+
+        compose.onNodeWithText("오늘 리딩").performClick()
+        assertEquals(NavigationPlan.HOME, currentRoute())
+        // 첫 탭으로 돌아오면 그 위에 쌓인 화면이 없다(뒤로 가기는 앱을 닫는다).
+        assertEquals(null, compose.runOnIdle { navController.previousBackStackEntry?.destination?.route })
+    }
+
     /** [role]의 탭 화면을 NavHost에 두고 그 아래에 아래 탭을 그린다. 화면 글자는 탭 이름과 겹치지 않게 경로로 쓴다. */
     private fun showTabs(role: UserRole) {
         compose.setContent {

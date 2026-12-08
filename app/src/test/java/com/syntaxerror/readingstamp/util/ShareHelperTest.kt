@@ -178,6 +178,138 @@ class ShareHelperTest {
         assertTrue(summary.contains("Kids Times"))
     }
 
+    // ---------------------------------------------------------------- 요약 그림 카드(1.3.1)
+    // 카드는 공유의 첫 장이다. 카드를 만들지 못하거나 주소를 못 만들어도 녹음·사진·글은 그대로 가고, 녹음을 못 붙였다는 알림은 카드와 무관하다.
+
+    private val cardFile = File("share/또박리딩_2026-12-07_Kids Times_요약.png")
+
+    @Test
+    fun `카드가 있으면 첫 파일로 붙는다`() {
+        val prepared = ShareHelper.prepareShare(
+            session = session(),
+            recording = recording,
+            photos = photoFiles,
+            toM4a = { m4a },
+            audioUri = ::uriOf,
+            photoUri = ::uriOf,
+            makeCard = { cardFile }
+        )
+
+        val expected = listOf(uriOf(cardFile), uriOf(m4a)) + photoFiles.map(::uriOf)
+        assertEquals(Intent.ACTION_SEND_MULTIPLE, prepared.intent.action)
+        assertEquals("*/*", prepared.intent.type)
+        assertEquals(
+            expected,
+            IntentCompat.getParcelableArrayListExtra(prepared.intent, Intent.EXTRA_STREAM, Uri::class.java)
+        )
+        assertEquals(expected, clipUris(prepared.intent))
+        assertTrue(prepared.intent.getStringExtra(Intent.EXTRA_TEXT)!!.contains("녹음 1:35"))
+        assertFalse(prepared.recordingDropped)
+    }
+
+    @Test
+    fun `카드를 만들지 못해도(null) 녹음·사진·글은 그대로 간다`() {
+        val prepared = ShareHelper.prepareShare(
+            session = session(),
+            recording = recording,
+            photos = photoFiles,
+            toM4a = { m4a },
+            audioUri = ::uriOf,
+            photoUri = ::uriOf,
+            makeCard = { null }
+        )
+
+        assertEquals(Intent.ACTION_SEND_MULTIPLE, prepared.intent.action)
+        assertEquals(
+            listOf(uriOf(m4a)) + photoFiles.map(::uriOf),
+            IntentCompat.getParcelableArrayListExtra(prepared.intent, Intent.EXTRA_STREAM, Uri::class.java)
+        )
+        assertTrue(prepared.intent.getStringExtra(Intent.EXTRA_TEXT)!!.contains("녹음 1:35"))
+        assertFalse(prepared.recordingDropped)
+    }
+
+    @Test
+    fun `카드를 만들다 예외가 나도 나머지는 그대로 가고 녹음을 못 붙인 것으로 알리지 않는다`() {
+        val prepared = ShareHelper.prepareShare(
+            session = session(),
+            recording = recording,
+            photos = photoFiles,
+            toM4a = { m4a },
+            audioUri = ::uriOf,
+            photoUri = ::uriOf,
+            makeCard = { throw IllegalStateException("시험") }
+        )
+
+        assertEquals(Intent.ACTION_SEND_MULTIPLE, prepared.intent.action)
+        assertEquals(
+            listOf(uriOf(m4a)) + photoFiles.map(::uriOf),
+            IntentCompat.getParcelableArrayListExtra(prepared.intent, Intent.EXTRA_STREAM, Uri::class.java)
+        )
+        assertTrue(prepared.intent.getStringExtra(Intent.EXTRA_TEXT)!!.contains("녹음 1:35"))
+        assertFalse(prepared.recordingDropped)
+    }
+
+    @Test
+    fun `카드 주소를 만들지 못하면 카드만 뺀다`() {
+        val prepared = ShareHelper.prepareShare(
+            session = session(),
+            recording = recording,
+            photos = photoFiles,
+            toM4a = { m4a },
+            audioUri = ::uriOf,
+            photoUri = { file -> if (file == cardFile) throw IllegalArgumentException("시험") else uriOf(file) },
+            makeCard = { cardFile }
+        )
+
+        assertEquals(Intent.ACTION_SEND_MULTIPLE, prepared.intent.action)
+        assertEquals(
+            listOf(uriOf(m4a)) + photoFiles.map(::uriOf),
+            IntentCompat.getParcelableArrayListExtra(prepared.intent, Intent.EXTRA_STREAM, Uri::class.java)
+        )
+        assertTrue(prepared.intent.getStringExtra(Intent.EXTRA_TEXT)!!.contains("녹음 1:35"))
+        assertFalse(prepared.recordingDropped)
+    }
+
+    @Test
+    fun `makeCard는 녹음을 붙였는지를 받는다`() {
+        val given = mutableListOf<Boolean>()
+        fun share(recording: File?, toM4a: (File) -> File?, audioUri: (File) -> Uri) = ShareHelper.prepareShare(
+            session = session(),
+            recording = recording,
+            photos = photoFiles,
+            toM4a = toM4a,
+            audioUri = audioUri,
+            photoUri = ::uriOf,
+            makeCard = { withRecording -> given += withRecording; null }
+        )
+
+        share(recording, toM4a = { m4a }, audioUri = ::uriOf) // .m4a 사본을 붙인다
+        share(recording, toM4a = { null }, audioUri = ::uriOf) // 사본을 못 만들어도 원래 녹음을 붙인다
+        share(recording, toM4a = { m4a }, audioUri = { throw IllegalArgumentException("시험") }) // 녹음을 붙이지 못한다
+        share(null, toM4a = { m4a }, audioUri = ::uriOf) // 녹음 파일을 찾지 못한다
+
+        assertEquals(listOf(true, true, false, false), given)
+    }
+
+    @Test
+    fun `녹음을 붙이지 못해도 카드는 붙고 녹음을 붙이지 못했다는 알림은 그대로다`() {
+        val prepared = ShareHelper.prepareShare(
+            session = session(),
+            recording = recording,
+            photos = emptyList(),
+            toM4a = { m4a },
+            audioUri = { throw IllegalArgumentException("시험") },
+            photoUri = ::uriOf,
+            makeCard = { cardFile }
+        )
+
+        assertEquals(Intent.ACTION_SEND, prepared.intent.action)
+        assertEquals("image/png", prepared.intent.type)
+        assertEquals(uriOf(cardFile), IntentCompat.getParcelableExtra(prepared.intent, Intent.EXTRA_STREAM, Uri::class.java))
+        assertFalse(prepared.intent.getStringExtra(Intent.EXTRA_TEXT)!!.contains("녹음"))
+        assertTrue(prepared.recordingDropped)
+    }
+
     private fun uriOf(file: File): Uri = Uri.parse("content://com.syntaxerror.readingstamp.fileprovider/test/${file.name}")
 
     private fun session(audioPath: String? = "reading_1.aac", durationSec: Int = 95) = ReadingSession(

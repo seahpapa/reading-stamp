@@ -9,11 +9,15 @@ package com.syntaxerror.readingstamp.util
  * - 자른 뒤에도 끝의 점과 공백을 다시 뗀다. 그래서 이름이 `..m4a`로 끝나지 않는다. 약어의 점처럼 가운데 있는 점은 남는다.
  * - 남은 제목이 비면 `또박리딩_<날짜>.m4a`다.
  * - 날짜에서도 못 쓰는 글자와 제어 문자를 뺀다. 백업에서 온 기록의 날짜가 이상해도 이름이 폴더 경로가 되지 않게 한다.
+ *
+ * 요약 그림 카드([SummaryCard])도 같은 규칙으로 `또박리딩_<날짜>_<제목 앞부분>_요약.png`(제목이 비면 `또박리딩_<날짜>_요약.png`)로 짓는다.
  */
 object ShareFileNames {
 
     private const val PREFIX = "또박리딩"
-    private const val EXTENSION = "m4a"
+    private const val AUDIO_EXTENSION = "m4a"
+    private const val CARD_SUFFIX = "_요약"
+    private const val CARD_EXTENSION = "png"
     private const val TITLE_MAX_CHARS = 20
 
     /** 파일 이름에 못 쓰는 글자. 제어 문자는 [clean]이 따로 뺀다. */
@@ -23,10 +27,17 @@ object ShareFileNames {
     private val WORD_GAP = Regex("[\\s\\p{Z}]+")
 
     /** [date](YYYY-MM-DD) 기록의 제목이 [title]인 녹음의 공유 파일 이름. */
-    fun audioName(date: String, title: String): String {
+    fun audioName(date: String, title: String): String =
+        fileName(date, title, suffix = "", extension = AUDIO_EXTENSION)
+
+    /** [date](YYYY-MM-DD) 기록의 제목이 [title]인 요약 그림 카드의 공유 파일 이름. 제목 앞부분은 [audioName]과 같은 규칙으로 짓는다. */
+    fun cardName(date: String, title: String): String =
+        fileName(date, title, suffix = CARD_SUFFIX, extension = CARD_EXTENSION)
+
+    private fun fileName(date: String, title: String, suffix: String, extension: String): String {
         val head = titleHead(title)
         val day = clean(date)
-        return if (head.isEmpty()) "${PREFIX}_$day.$EXTENSION" else "${PREFIX}_${day}_$head.$EXTENSION"
+        return if (head.isEmpty()) "${PREFIX}_$day$suffix.$extension" else "${PREFIX}_${day}_$head$suffix.$extension"
     }
 
     private fun titleHead(title: String): String {

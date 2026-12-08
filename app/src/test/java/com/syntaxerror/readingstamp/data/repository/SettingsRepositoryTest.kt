@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -39,5 +40,27 @@ class SettingsRepositoryTest {
         assertEquals(AppSettings.VOICE_UK, repository.current().voiceLocale)
         assertEquals("해시", pinFile.getString("pin_hash", null))
         assertEquals(2L, pinFile.getLong("fail_count", 0L))
+    }
+
+    @Test
+    fun `가족 화면 시작 끝 표시는 처음 false이고 표시하면 같은 파일로 새로 만든 저장소에서도 true다`() {
+        val repository = SettingsRepository(context)
+        assertFalse(repository.current().familySetupDone)
+
+        repository.markFamilySetupDone()
+
+        assertTrue(repository.current().familySetupDone)
+        assertTrue(SettingsRepository(context).current().familySetupDone)
+    }
+
+    @Test
+    fun `다른 설정을 바꿔 써도 가족 화면 시작 끝 표시가 남는다`() {
+        val repository = SettingsRepository(context)
+        repository.markFamilySetupDone()
+
+        repository.setSpeechRate(1.0f)
+
+        assertTrue(repository.current().familySetupDone)
+        assertTrue(SettingsRepository(context).current().familySetupDone)
     }
 }

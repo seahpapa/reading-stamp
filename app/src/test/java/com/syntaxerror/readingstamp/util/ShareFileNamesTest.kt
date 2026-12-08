@@ -8,6 +8,7 @@ import org.junit.Test
 /**
  * 공유하는 녹음의 파일 이름(추가 설계 5.1). 받는 쪽에서 읽을 수 있게 `또박리딩_<날짜>_<제목 앞부분>.m4a`로 짓는다.
  * 제목 앞부분은 20자를 넘지 않는 데까지 낱말 단위로 붙이고, 파일 이름에 못 쓰는 글자는 뺀다.
+ * 요약 그림 카드의 이름(`또박리딩_<날짜>_<제목 앞부분>_요약.png`)도 같은 규칙이다.
  */
 class ShareFileNamesTest {
 
@@ -79,5 +80,45 @@ class ShareFileNamesTest {
             "또박리딩_2026-12-07_가" + "🦖".repeat(19) + ".m4a",
             ShareFileNames.audioName("2026-12-07", "가" + "🦖".repeat(20))
         )
+    }
+
+    // ---------------------------------------------------------------- 요약 그림 카드
+
+    @Test
+    fun `요약 그림 카드 이름은 날짜와 제목 앞부분 뒤에 요약을 붙인 png다`() {
+        // "The Spider That"이 15자이고 "Lives"를 붙이면 21자라 거기서 끊는다.
+        assertEquals(
+            "또박리딩_2026-12-08_The Spider That_요약.png",
+            ShareFileNames.cardName("2026-12-08", "The Spider That Lives Underwater")
+        )
+    }
+
+    @Test
+    fun `카드 이름도 제목이 비면 날짜만 쓴다`() {
+        assertEquals("또박리딩_2026-12-08_요약.png", ShareFileNames.cardName("2026-12-08", ""))
+        assertEquals("또박리딩_2026-12-08_요약.png", ShareFileNames.cardName("2026-12-08", " .."))
+    }
+
+    @Test
+    fun `카드 이름에서도 못 쓰는 글자는 빠지고 자른 끝의 점은 떼어진다`() {
+        assertEquals("또박리딩_2026-12-08_AB C_요약.png", ShareFileNames.cardName("2026-12-08", "A/B: C"))
+        assertEquals(
+            "또박리딩_2026-12-08_Wait for It_요약.png",
+            ShareFileNames.cardName("2026-12-08", "Wait for It... Something Big")
+        )
+    }
+
+    @Test
+    fun `카드 이름은 녹음 이름과 같은 제목 앞부분을 쓴다`() {
+        listOf(
+            "Mr. Kim and the Big Red Ball",
+            "가나다라마바사아자차카타파하가나다라마바사아",
+            "가" + "🦖".repeat(20),
+            "\u0007Bear\u0000 Hunt\u007F",
+            ""
+        ).forEach { title ->
+            val audioStem = ShareFileNames.audioName("2026-12-08", title).removeSuffix(".m4a")
+            assertEquals(title, "${audioStem}_요약.png", ShareFileNames.cardName("2026-12-08", title))
+        }
     }
 }

@@ -74,6 +74,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
+import com.syntaxerror.readingstamp.AppFeatures
 import com.syntaxerror.readingstamp.ReadingStampApp
 import com.syntaxerror.readingstamp.data.model.UserRole
 import com.syntaxerror.readingstamp.media.OcrTextExtractor
@@ -130,6 +131,10 @@ data class BottomTab(
 /**
  * 앱 진입점(한 기기 모드, 설계 6.11).
  *
+ * 아래 줄기들은 부모 문이 켜져 있을 때([AppFeatures.PARENT_GATE] = true, 1.3.0)의 것이다. 부모 문이 꺼져 있으면(무료 시험판
+ * 1.3.1) 부모 PIN·복구 코드, '부모 모드' 입구와 부모 PIN 창, 5분 뒤 아이 화면으로 돌아가기를 거치지 않는다. 컨트롤러 역할과
+ * 상관없이 늘 가족 화면([UserRole.FAMILY]) 하나이고, 처음에는 아이 등록만 한다. 지금 화면의 역할은 [NavigationPlan.roleFor]로 정한다.
+ *
  * - 부모 PIN이 아직 없으면 처음 시작 줄기([PinSetupScreen]: 부모 PIN → 복구 코드 → 아이 등록)를 먼저 지난다.
  *   1.2에서 올린 사람도 같다.
  * - 그 뒤로는 늘 아이 화면부터다. 부모 화면은 아이 홈의 '부모 모드' 입구에서 부모 PIN([PinUnlockDialog])으로만 연다.
@@ -138,7 +143,7 @@ data class BottomTab(
  *   돌려놓고 소비해서, 곧 사라질 부모 화면의 단추가 그 손길로 눌리지 않게 한다.
  * - 역할이 바뀌면 내비게이션 전체를 새 시작 화면부터 다시 만든다(아이/부모 화면이 섞이지 않게). 옛 역할 화면들의
  *   ViewModel은 그때 지운다([RoleViewModelStores]).
- * - 아이 화면에서 녹음이 없을 때 앱이 죽기 전의 녹음 묶음이 남아 있으면 "저장 안 된 녹음이 있어요"를 묻는다.
+ * - 아이 화면과 가족 화면에서 녹음이 없을 때 앱이 죽기 전의 녹음 묶음이 남아 있으면 "저장 안 된 녹음이 있어요"를 묻는다.
  */
 @Composable
 fun ReadingStampRoot() {
@@ -146,10 +151,12 @@ fun ReadingStampRoot() {
     val app = context.applicationContext as ReadingStampApp
     val parentMode = app.parentMode
     val setupViewModel: PinSetupViewModel = viewModel(
-        factory = PinSetupViewModel.factory(app.parentLock, app.repository, app.settings)
+        factory = PinSetupViewModel.factory(app.parentLock, app.repository, app.settings, parentGate = AppFeatures.PARENT_GATE)
     )
     val setup by setupViewModel.uiState.collectAsStateWithLifecycle()
-    val role by parentMode.role.collectAsStateWithLifecycle()
+    val controllerRole by parentMode.role.collectAsStateWithLifecycle()
+    // 부모 문이 꺼져 있으면 컨트롤러 역할과 상관없이 가족 화면이다. 켜져 있으면 컨트롤러가 정한 역할(1.3.0)을 따른다.
+    val role = NavigationPlan.roleFor(AppFeatures.PARENT_GATE, controllerRole)
     val roleStores: RoleViewModelStores = viewModel { RoleViewModelStores() }
 
     ReturnToChildWhenIdle(parentMode = parentMode, role = role)
@@ -161,6 +168,7 @@ fun ReadingStampRoot() {
                 awaitPointerEventScope {
                     while (true) {
                         val event = awaitPointerEvent(PointerEventPass.Initial)
+                        // 컨트롤러의 역할을 본다. 부모 문이 꺼져 있으면 부모 화면이 열리지 않아 늘 아이라서 아무것도 소비하지 않는다.
                         val wasParent = parentMode.role.value == UserRole.PARENT
                         parentMode.touch()
                         // 5분이 지나 이 손길로 아이 화면이 되었다면, 곧 사라질 부모 화면이 이 손길을 받지 않게 한다.
@@ -187,7 +195,8 @@ fun ReadingStampRoot() {
 }
 
 /**
- * 부모 화면인 동안 5분 손대지 않았는지 본다.
+ * 부모 화면인 동안 5분 손대지 않았는지 본다. [role]이 부모 화면이 아니면 아무것도 하지 않는다. 부모 문이 꺼져 있으면 늘
+ * 가족 화면이라 이 줄기를 거치지 않는다.
  * - 화면이 보이기 시작할 때(ON_START) 바로 한 번, 보이는 동안 1초마다 본다. 다시 앞에 올 때 지난 부모 화면을 한 번도
  *   그리지 않게 ON_RESUME보다 먼저 보며, 분할 화면에서 초점이 다른 창에 있어도(멈춤 상태) 보이는 동안은 계속 본다.
  *   1초인 까닭: 대화 창·팝업은 따로 된 창이라 맨 바깥의 손길 검사([ParentModeController.touch])를 지나지 않는다. 5분이
@@ -226,13 +235,18 @@ private fun RoleNavigation(
     // 이 역할의 화면 ViewModel은 역할마다의 저장소에 둔다. 역할이 바뀌어 이 내비게이션이 사라지면 그 저장소를 비워 옛 역할의
     // ViewModel이 남아 녹음·글자 읽기를 붙잡지 않게 한다. 화면이 돌아갈 때는 역할이 그대로라 비우지 않는다(ViewModel이 남는다).
     // NavHost보다 먼저 두어, 사라질 때는 NavHost가 먼저 정리한 뒤에 비운다.
+    // 지금 역할은 컨트롤러 역할이 아니라 [NavigationPlan.roleFor]로 정한다. 부모 문이 꺼져 있으면 컨트롤러는 늘 아이인데
+    // 이 화면은 가족 화면이라, 컨트롤러와 바로 견주면 화면이 돌아갈 때마다 달라 보여 가족 화면의 ViewModel이 지워진다.
     val roleOwner = remember(roleStores, role) {
         object : ViewModelStoreOwner {
             override val viewModelStore: ViewModelStore = roleStores.storeFor(role)
         }
     }
     DisposableEffect(roleStores, role) {
-        onDispose { if (parentMode.role.value != role) roleStores.clear(role) }
+        onDispose {
+            val currentRole = NavigationPlan.roleFor(AppFeatures.PARENT_GATE, parentMode.role.value)
+            if (currentRole != role) roleStores.clear(role)
+        }
     }
 
     val navController = rememberNavController()
@@ -264,7 +278,7 @@ private fun RoleNavigation(
                     .fillMaxSize()
                     .padding(innerPadding)
             ) {
-                // 부모 모드는 녹음 화면을 노출하지 않는다. 아이 모드에서만 '오늘 리딩'이 있다.
+                // 부모 모드는 녹음 화면을 노출하지 않는다. 아이 화면과 가족 화면에만 '오늘 리딩'이 있다.
                 if (NavigationPlan.showsRecording(role)) {
                     composable(NavigationPlan.HOME) {
                         val homeViewModel: HomeViewModel = viewModel(
@@ -284,12 +298,13 @@ private fun RoleNavigation(
                             onOpenCalendar = { navController.navigateToTab(NavigationPlan.CALENDAR) },
                             onOpenDetail = { id -> navController.navigate(NavigationPlan.detail(id)) },
                             onOpenWords = { navController.navigate(NavigationPlan.WORDS) { launchSingleTop = true } },
-                            onSwitchToParent = unlockViewModel::open
+                            // '부모 모드' 입구는 아이 화면에만 있다. 가족 화면에는 부모 문이 없어 null이고, 그러면 입구를 그리지 않는다.
+                            onSwitchToParent = if (role == UserRole.CHILD) unlockViewModel::open else null
                         )
                     }
                 }
 
-                // 단어 찾기는 아이 화면에만 있다. 뒤로 가면 아이 홈이고, 부모 화면으로 가는 길은 없다.
+                // 단어 찾기는 아이 화면과 가족 화면에만 있다. 뒤로 가면 오늘 리딩이고, 부모 화면으로 가는 길은 없다.
                 if (NavigationPlan.showsWordSearch(role)) {
                     composable(NavigationPlan.WORDS) {
                         WordSearchScreen(
@@ -300,7 +315,7 @@ private fun RoleNavigation(
                     }
                 }
 
-                if (role == UserRole.PARENT) {
+                if (NavigationPlan.showsReview(role)) {
                     composable(NavigationPlan.REVIEW) {
                         val reviewViewModel: ReviewViewModel = viewModel(
                             factory = ReviewViewModel.factory(app.repository, app.settings)
@@ -319,12 +334,12 @@ private fun RoleNavigation(
                     CalendarScreen(
                         viewModel = calendarViewModel,
                         snackbarHostState = snackbarHostState,
-                        childMode = role == UserRole.CHILD,
+                        childMode = role != UserRole.PARENT,
                         onOpenDetail = { id -> navController.navigate(NavigationPlan.detail(id)) }
                     )
                 }
 
-                if (role == UserRole.PARENT) {
+                if (NavigationPlan.showsSettings(role)) {
                     composable(NavigationPlan.SETTINGS) {
                         val settingsViewModel: SettingsViewModel = viewModel(
                             factory = SettingsViewModel.factory(
@@ -341,6 +356,8 @@ private fun RoleNavigation(
                             viewModel = settingsViewModel,
                             pinChange = pinChangeViewModel,
                             snackbarHostState = snackbarHostState,
+                            // 부모 PIN 줄과 '아이 화면으로' 줄은 부모 화면에만 있다. 가족 화면에는 PIN도 아이 화면도 없다.
+                            parentGate = role == UserRole.PARENT,
                             onSwitchToChild = parentMode::lock
                         )
                     }
@@ -358,6 +375,7 @@ private fun RoleNavigation(
                         viewModel = detailViewModel,
                         snackbarHostState = snackbarHostState,
                         childMode = role == UserRole.CHILD,
+                        familyMode = role == UserRole.FAMILY,
                         onBack = rememberBackAction(navController)
                     )
                 }
@@ -365,9 +383,12 @@ private fun RoleNavigation(
         }
     }
 
+    // 부모 PIN 창은 아이 화면의 '부모 모드' 입구가 여는 것이라 아이 화면에만 둔다. 가족 화면에는 PIN 창이 없다.
     if (role == UserRole.CHILD) {
         PinUnlockDialog(viewModel = unlockViewModel)
-        // 되살린 녹음은 아이 화면(오늘 읽기·아이 상세)으로 이어지므로 아이 화면일 때만 묻는다.
+    }
+    // 되살린 녹음은 아이 화면·가족 화면(오늘 읽기·다시 녹음하는 상세)으로 이어지므로 녹음 화면이 있을 때만 묻는다.
+    if (NavigationPlan.showsRecording(role)) {
         RecordingRecovery(
             recorder = app.recorder,
             snackbarHostState = snackbarHostState,
