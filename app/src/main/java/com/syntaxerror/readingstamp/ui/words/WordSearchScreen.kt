@@ -42,6 +42,7 @@ import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.syntaxerror.readingstamp.data.model.formatFriendlyDate
@@ -49,6 +50,7 @@ import com.syntaxerror.readingstamp.data.model.toDbDate
 import com.syntaxerror.readingstamp.data.repository.LookedUpWord
 import com.syntaxerror.readingstamp.data.repository.SettingsRepository
 import com.syntaxerror.readingstamp.data.repository.WordHistoryRepository
+import com.syntaxerror.readingstamp.translate.WordTranslator
 import com.syntaxerror.readingstamp.ui.components.SectionCard
 import com.syntaxerror.readingstamp.ui.theme.Blue
 import com.syntaxerror.readingstamp.ui.theme.CardBorder
@@ -62,14 +64,15 @@ import java.time.ZoneId
 /**
  * 단어 찾기와 찾아본 단어(추가 설계 5.5). 아이 홈의 '단어 찾기' 입구로 여는 아이 화면이다. 부모 화면으로 가는 길은 없다.
  *
- * - 영어 단어를 치고 [찾기]를 누르면 단어 창이 뜬다(문장이 없으므로 [이 문장 번역 보기]는 없다). 영어 글자가 없으면
- *   "영어 단어를 넣어 주세요".
- * - 그 아래 찾아본 단어 목록(최근 것부터): 누르면 단어 창, 하나씩 지우기, [모두 지우기](확인 창).
+ * - 영어 단어를 치고 [찾기]를 누르면 단어 창이 뜨고 뜻이 저절로 나온다(기기 안 번역, [translator]). 문장이 없으므로
+ *   [이 문장 번역 보기]는 없다. 영어 글자가 없으면 "영어 단어를 넣어 주세요".
+ * - 그 아래 찾아본 단어 목록(최근 것부터): 단어 아래에 남은 뜻, 누르면 단어 창, 하나씩 지우기, [모두 지우기](확인 창).
  */
 @Composable
 fun WordSearchScreen(
     history: WordHistoryRepository,
     settings: SettingsRepository,
+    translator: WordTranslator,
     onBack: () -> Unit
 ) {
     val words by history.words.collectAsStateWithLifecycle()
@@ -179,7 +182,7 @@ fun WordSearchScreen(
         }
     }
 
-    WordSheet(state = wordSheet, onSpeak = speakWord)
+    WordSheet(state = wordSheet, translator = translator, onSpeak = speakWord)
 
     if (confirmClear) {
         AlertDialog(
@@ -255,7 +258,10 @@ private fun SearchCard(
     }
 }
 
-/** 찾아본 단어 한 줄: 단어, 찾은 횟수와 마지막으로 찾은 날. 누르면 단어 창, 끝의 X는 이 단어만 지운다. */
+/**
+ * 찾아본 단어 한 줄: 단어, 남은 뜻(있으면 한 줄), 찾은 횟수와 마지막으로 찾은 날. 누르면 단어 창, 끝의 X는 이 단어만 지운다.
+ * 뜻은 단어 창이 번역해 보였을 때 남는다. 옛 목록의 단어는 다시 찾아 단어 창을 열 때까지 뜻이 없다.
+ */
 @Composable
 private fun LookedUpWordRow(entry: LookedUpWord, onOpen: () -> Unit, onRemove: () -> Unit) {
     Surface(
@@ -275,6 +281,16 @@ private fun LookedUpWordRow(entry: LookedUpWord, onOpen: () -> Unit, onRemove: (
                     style = MaterialTheme.typography.titleMedium,
                     color = TextMain
                 )
+                entry.meaning?.takeIf { it.isNotBlank() }?.let { meaning ->
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        text = meaning,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = TextMain,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
                 Spacer(Modifier.height(2.dp))
                 Text(
                     text = "${entry.count}번 찾아봤어요 · ${lookedUpDay(entry.lastAt)}",

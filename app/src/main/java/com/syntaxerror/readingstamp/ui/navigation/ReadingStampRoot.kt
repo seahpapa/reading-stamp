@@ -310,6 +310,7 @@ private fun RoleNavigation(
                         WordSearchScreen(
                             history = app.wordHistory,
                             settings = app.settings,
+                            translator = app.translator,
                             onBack = rememberBackAction(navController)
                         )
                     }
@@ -356,6 +357,7 @@ private fun RoleNavigation(
                             viewModel = settingsViewModel,
                             pinChange = pinChangeViewModel,
                             snackbarHostState = snackbarHostState,
+                            translator = app.translator,
                             // 부모 PIN 줄과 '아이 화면으로' 줄은 부모 화면에만 있다. 가족 화면에는 PIN도 아이 화면도 없다.
                             parentGate = role == UserRole.PARENT,
                             onSwitchToChild = parentMode::lock

@@ -21,6 +21,14 @@ val releaseKeystorePropertiesFile: File? = providers.gradleProperty("ttobakKeyst
     }
 }
 
+/*
+ * 릴리스 APK에 실을 CPU 종류(ABI). 번역·글자 인식의 네이티브 라이브러리는 ABI마다 따로 들어가고 압축 없이 담겨서, 실제 기기가 쓰지 않는
+ * x86 둘을 싣는 것만으로 APK가 수십 MB 늘어난다. 그래서 릴리스는 실제 기기가 쓰는 arm64-v8a, armeabi-v7a만 싣는다(디버그는 모든
+ * ABI를 그대로 두어 x86_64 에뮬레이터에서도 돈다). 에뮬레이터에서 릴리스(R8) 빌드를 확인할 때만 `-PallAbis=true`로 모든 ABI를 싣는다.
+ * 사용자에게 주는 APK는 이 속성 없이 만든다.
+ */
+val keepAllAbis: Boolean = providers.gradleProperty("allAbis").orNull.toBoolean()
+
 android {
     namespace = "com.syntaxerror.readingstamp"
     compileSdk = 35
@@ -29,8 +37,8 @@ android {
         applicationId = "com.syntaxerror.readingstamp"
         minSdk = 26
         targetSdk = 35
-        versionCode = 5
-        versionName = "1.3.1"
+        versionCode = 6
+        versionName = "1.3.2"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {
@@ -67,6 +75,10 @@ android {
             )
             // 서명 키 설정 파일이 없으면 null: 서명하지 않은 APK가 나온다.
             signingConfig = signingConfigs.findByName("release")
+            // 릴리스에는 실제 기기가 쓰는 ABI만 싣는다(위 keepAllAbis 설명). splits나 앱 번들은 쓰지 않는다.
+            if (!keepAllAbis) {
+                ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
+            }
         }
     }
 
@@ -138,6 +150,9 @@ dependencies {
     // 한글+라틴 문자를 함께 읽는 번들 모델. 라틴 전용 모델은 한글을 `0l`, `94öCH` 처럼
     // 깨진 알파벳으로 바꿔 버려서, 단어장의 한글 뜻이 본문으로 새어 들어왔다.
     implementation(libs.google.mlkit.text.recognition.korean)
+
+    // 단어·문장 번역(영어 → 한국어)은 기기 안에서 한다. 한국어 번역 데이터(약 40MB)는 ML Kit가 처음 한 번 구글 서버에서 받는다.
+    implementation(libs.google.mlkit.translate)
 
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.kotlinx.coroutines.android)

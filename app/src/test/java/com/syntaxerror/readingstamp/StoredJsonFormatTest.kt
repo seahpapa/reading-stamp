@@ -272,9 +272,21 @@ class StoredJsonFormatTest {
 
     @Test
     fun `찾아본 단어 목록의 모양`() {
+        // 1.3.2부터 단어마다 뜻(meaning)이 있다. 뜻을 아직 모르는 단어는 null이다.
         assertStoredAs(
-            """[{"word": "frog", "lastAt": 1002, "count": 3}, {"word": "toad", "lastAt": 1001, "count": 1}]""",
-            listOf(LookedUpWord("frog", 1002L, 3), LookedUpWord("toad", 1001L, 1))
+            """[{"word": "frog", "lastAt": 1002, "count": 3, "meaning": "개구리"}, {"word": "toad", "lastAt": 1001, "count": 1, "meaning": null}]""",
+            listOf(LookedUpWord("frog", 1002L, 3, "개구리"), LookedUpWord("toad", 1001L, 1))
+        )
+    }
+
+    @Test
+    fun `뜻 칸이 없는 1_3_1의 찾아본 단어 목록도 읽힌다`() {
+        // 1.3.1이 남긴 모양(뜻 칸이 없다)을 새 앱이 그대로 읽는다. 모르는 칸을 거절하는 strict로도 읽혀야 한다.
+        assertEquals(
+            listOf(LookedUpWord("frog", 1002L, 3), LookedUpWord("toad", 1001L, 1)),
+            strict.decodeFromString<List<LookedUpWord>>(
+                """[{"word": "frog", "lastAt": 1002, "count": 3}, {"word": "toad", "lastAt": 1001, "count": 1}]"""
+            )
         )
     }
 }

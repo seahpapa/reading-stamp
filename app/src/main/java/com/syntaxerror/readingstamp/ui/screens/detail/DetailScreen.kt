@@ -78,6 +78,8 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -138,6 +140,9 @@ fun DetailScreen(
     val context = LocalContext.current
     val app = context.applicationContext as ReadingStampApp
     val player = viewModel.player
+    // [부모 확인 저장]을 누르면 열려 있는 글자판을 닫는다(글자판이 저장했다는 알림을 가리지 않게).
+    val focusManager = LocalFocusManager.current
+    val keyboard = LocalSoftwareKeyboardController.current
 
     var speed by remember { mutableFloatStateOf(1.0f) }
     var showDeleteConfirm by remember { mutableStateOf(false) }
@@ -507,7 +512,11 @@ fun DetailScreen(
 
                     Spacer(Modifier.height(12.dp))
                     Button(
-                        onClick = viewModel::saveReview,
+                        onClick = {
+                            focusManager.clearFocus()
+                            keyboard?.hide()
+                            viewModel.saveReview()
+                        },
                         enabled = !state.isSaving,
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(Dimens.buttonCorner),
@@ -659,6 +668,7 @@ fun DetailScreen(
     // 발음을 들려줄 때는 녹음 재생을 멈춘다(두 소리가 겹치지 않게).
     WordSheet(
         state = wordSheet,
+        translator = app.translator,
         onSpeak = { word ->
             player.pause()
             speakWord(word)

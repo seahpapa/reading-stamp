@@ -4,7 +4,7 @@ package com.syntaxerror.readingstamp.ui.words
  * 문장을 누를 수 있는 단어 토막으로 나누고, 누른 단어를 정리한다(추가 설계 5.4).
  *
  * 토막은 빈칸으로 나눈 글 한 덩이와 그 뒤의 빈칸이다. 토막을 차례로 이으면 원래 문장이 된다(문장 앞의 빈칸만 빠진다).
- * 단어 창, 찾아본 단어, 사전 주소는 모두 정리한 단어([normalize])를 쓴다.
+ * 번역·찾아본 단어는 정리한 단어를 쓴다([normalize]).
  */
 object WordTokens {
 

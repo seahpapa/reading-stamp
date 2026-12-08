@@ -71,6 +71,8 @@ import com.syntaxerror.readingstamp.BuildConfig
 import com.syntaxerror.readingstamp.R
 import com.syntaxerror.readingstamp.data.repository.AppSettings
 import com.syntaxerror.readingstamp.media.TtsNarrator
+import com.syntaxerror.readingstamp.translate.ModelState
+import com.syntaxerror.readingstamp.translate.WordTranslator
 import com.syntaxerror.readingstamp.ui.components.ListRow
 import com.syntaxerror.readingstamp.ui.components.SectionCard
 import com.syntaxerror.readingstamp.ui.components.SectionTitle
@@ -82,6 +84,7 @@ import com.syntaxerror.readingstamp.ui.theme.Blue
 import com.syntaxerror.readingstamp.ui.theme.BlueSoft
 import com.syntaxerror.readingstamp.ui.theme.CardBorder
 import com.syntaxerror.readingstamp.ui.theme.CardWhite
+import com.syntaxerror.readingstamp.ui.theme.ErrorRed
 import com.syntaxerror.readingstamp.ui.theme.Success
 import com.syntaxerror.readingstamp.ui.theme.TextMain
 import com.syntaxerror.readingstamp.ui.theme.TextSub
@@ -92,6 +95,7 @@ import kotlinx.coroutines.launch
  * 부모 화면과 가족 화면의 설정. 부모 화면은 부모 PIN으로만 열리므로 여기서는 다시 묻지 않는다.
  * [pinChange]는 '부모 PIN 바꾸기' 창, [onSwitchToChild]는 '아이 화면으로'(바로 아이 화면)다.
  * [parentGate]가 false(부모 문이 꺼진 가족 화면)면 PIN도 아이 화면도 없으므로 그 두 줄과 [PinChangeDialog]를 그리지 않는다.
+ * [translator]는 '번역 데이터' 줄이 쓴다: 화면이 열릴 때 기기에 있는지 보고, 줄을 누르면 받거나(없거나 받지 못했을 때) 지울지 묻는다.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -99,6 +103,7 @@ fun SettingsScreen(
     viewModel: SettingsViewModel,
     pinChange: PinChangeViewModel,
     snackbarHostState: SnackbarHostState,
+    translator: WordTranslator,
     parentGate: Boolean = true,
     onSwitchToChild: () -> Unit
 ) {
@@ -133,6 +138,17 @@ fun SettingsScreen(
 
     var showProfileDialog by remember { mutableStateOf(false) }
     var showStorageDialog by remember { mutableStateOf(false) }
+
+    // ------------------------------------------------------------- 번역 데이터
+    // 화면을 열 때 번역 데이터가 기기에 있는지 본다(이미 알고 있거나 무언가 도는 중이면 아무것도 하지 않는다).
+    val translationState by translator.state.collectAsStateWithLifecycle()
+    LaunchedEffect(translator) { translator.refresh() }
+    var showTranslationDeleteConfirm by remember { mutableStateOf(false) }
+    val onTranslationDataClick: (() -> Unit)? = when (TranslationDataRules.action(translationState)) {
+        TranslationDataRules.Action.NONE -> null
+        TranslationDataRules.Action.DOWNLOAD -> translator::ensureModel
+        TranslationDataRules.Action.ASK_DELETE -> ({ showTranslationDeleteConfirm = true })
+    }
 
     // ------------------------------------------------------------- 알림 권한
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
@@ -416,6 +432,24 @@ fun SettingsScreen(
             }
         }
 
+        // ------------------------------------------------------- 번역 데이터
+        item {
+            SectionCard(contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp)) {
+                ListRow(
+                    title = "번역 데이터",
+                    subtitle = TranslationDataRules.subtitle(translationState),
+                    status = TranslationDataRules.statusLabel(translationState),
+                    statusColor = when (translationState) {
+                        ModelState.Ready, ModelState.Downloading -> Blue
+                        is ModelState.Failed -> ErrorRed
+                        else -> TextSub
+                    },
+                    divider = false,
+                    onClick = onTranslationDataClick
+                )
+            }
+        }
+
         // ------------------------------------------------------- 정보
         item {
             Column(
@@ -484,6 +518,16 @@ fun SettingsScreen(
         )
     }
 
+    if (showTranslationDeleteConfirm) {
+        TranslationDeleteDialog(
+            onConfirm = {
+                showTranslationDeleteConfirm = false
+                translator.deleteModel()
+            },
+            onDismiss = { showTranslationDeleteConfirm = false }
+        )
+    }
+
     if (state.pendingImport != null) {
         ImportConfirmDialog(
             onConfirm = viewModel::confirmImport,
@@ -498,13 +542,34 @@ fun SettingsScreen(
 
 /**
  * 설정 맨 아래의 개인정보 안내(설계 6.7·9장): 기록이 있는 곳, 사진 속 글자 읽기(ML Kit)가 구글에 보내는 것,
- * 단어 뜻·번역을 누르면 네이버로 가는 것.
+ * 한국어 번역 데이터는 처음 한 번 구글에서 받는 것, 번역(ML Kit)도 구글에 기기·앱 정보를 보내는 것,
+ * 단어와 문장은 기기 밖으로 나가지 않는 것(1.3.2). 마지막 안내 글은 README 3장과 설계 9장에 그대로 옮겨 적혀 있다.
  */
 private val PRIVACY_NOTICES = listOf(
     "모든 기록은 이 기기 안에 저장돼요. 공유를 누를 때만 문자·카톡으로 나가요.",
     "사진 속 글자 읽기(구글 ML Kit)는 기기 안에서 하지만, 구글에 기기와 앱 정보를 보내요.",
-    "단어 뜻·번역을 누르면 그 단어나 문장이 네이버로 가요."
+    "한국어 번역 데이터(약 40MB)는 처음 한 번 구글에서 받아요. 번역(구글 ML Kit)도 구글에 기기와 앱 정보를 보내요(글자 읽기와 같아요). 단어와 문장은 기기 밖으로 나가지 않아요."
 )
+
+/** 받아 둔 번역 데이터를 지우기 전에 한 번 묻는다. 지워도 다시 받으면 되지만 용량이 크므로(약 40MB) 실수로 지우지 않게 한다. */
+@Composable
+private fun TranslationDeleteDialog(onConfirm: () -> Unit, onDismiss: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("번역 데이터를 지울까요?") },
+        text = { Text("다시 쓰려면 한 번 더 받아야 해요") },
+        confirmButton = {
+            Button(
+                onClick = onConfirm,
+                shape = RoundedCornerShape(12.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = Blue)
+            ) { Text("지우기") }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("취소") }
+        }
+    )
+}
 
 /** 백업을 불러오기 전에 기존 기록에 더해진다는 것을 확인받는다. */
 @Composable

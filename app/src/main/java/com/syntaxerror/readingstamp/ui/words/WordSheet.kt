@@ -1,8 +1,7 @@
 package com.syntaxerror.readingstamp.ui.words
 
-import android.content.Context
-import android.widget.Toast
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -11,17 +10,20 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.MenuBook
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.Translate
 import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -30,6 +32,7 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -47,11 +50,14 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.withLink
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.syntaxerror.readingstamp.data.repository.SettingsRepository
 import com.syntaxerror.readingstamp.data.repository.WordHistoryRepository
 import com.syntaxerror.readingstamp.media.TtsNarrator
+import com.syntaxerror.readingstamp.translate.Outcome
+import com.syntaxerror.readingstamp.translate.WordTranslator
 import com.syntaxerror.readingstamp.ui.components.rememberPauseRecordingForSpeech
 
 /** 연 단어 창: 정리한 단어와 그 단어가 나온 문장. 단어 찾기에서 열었으면 문장이 없다(null). */
@@ -60,7 +66,7 @@ data class OpenedWord(val word: String, val sentence: String?)
 
 /**
  * 단어 창을 여닫는 상태. [open]은 창을 열면서 그 단어를 찾아본 단어에 남긴다(추가 설계 5.4: 창을 열면 남긴다).
- * 남기는 일은 여는 그때 한 번만 한다. 화면을 다시 그려도 다시 남기지 않는다.
+ * 남기는 일은 여는 그때 한 번만 한다. 화면을 다시 그려도 다시 남기지 않는다. 창이 뜻을 번역해 보이면 [saveMeaning]이 그 뜻도 남긴다.
  */
 @Stable
 class WordSheetState(private val history: WordHistoryRepository) {
@@ -78,6 +84,11 @@ class WordSheetState(private val history: WordHistoryRepository) {
     fun dismiss() {
         opened = null
     }
+
+    /** 창이 번역해 보인 [meaning]을 찾아본 단어 [word]에 남긴다(목록에 있는 단어에만 붙는다). */
+    fun saveMeaning(word: String, meaning: String) {
+        history.setMeaning(word, meaning)
+    }
 }
 
 @Composable
@@ -85,14 +96,15 @@ fun rememberWordSheetState(history: WordHistoryRepository): WordSheetState =
     remember(history) { WordSheetState(history) }
 
 /**
- * 단어 창(아래에서 올라오는 창): 단어(크게), [발음 듣기], [뜻 보기], 문장이 있으면 [이 문장 번역 보기].
+ * 단어 창(아래에서 올라오는 창): 단어(크게), [발음 듣기], 뜻, 문장이 있으면 [이 문장 번역 보기].
+ * 뜻은 창이 열리면 저절로 나온다(기기 안 번역, [translator]). 번역 데이터가 없으면 받는 동안 진행 표시와 안내가 보이고, 받지 못하면
+ * 안내와 [다시 시도]가 보인다. [이 문장 번역 보기]를 누르면 같은 방식으로 문장 번역이 창 안에 나온다.
  * [onSpeak]는 단어를 원어민 읽기로 들려준다. 다른 바텀시트 위에 띄우려면 그 시트의 내용 안에서 부른다.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun WordSheet(state: WordSheetState, onSpeak: (String) -> Unit) {
+fun WordSheet(state: WordSheetState, translator: WordTranslator, onSpeak: (String) -> Unit) {
     val opened = state.opened ?: return
-    val context = LocalContext.current
     ModalBottomSheet(
         onDismissRequest = state::dismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -100,6 +112,8 @@ fun WordSheet(state: WordSheetState, onSpeak: (String) -> Unit) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                // 긴 문장을 번역하면 창이 길어질 수 있다. 작은 화면에서도 끝까지 볼 수 있게 한다.
+                .verticalScroll(rememberScrollState())
                 .padding(horizontal = 24.dp)
                 .padding(bottom = 28.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
@@ -118,28 +132,143 @@ fun WordSheet(state: WordSheetState, onSpeak: (String) -> Unit) {
                 primary = true,
                 onClick = { onSpeak(opened.word) }
             )
-            WordAction(
-                label = "뜻 보기",
-                icon = Icons.AutoMirrored.Rounded.MenuBook,
-                onClick = { openWordLink(context, WordLinks.dictionaryUrl(opened.word)) }
+            // 뜻은 창이 열리면 저절로 나온다. 번역해 보인 뜻은 찾아본 단어에도 남는다.
+            TranslationBox(
+                translator = translator,
+                key = opened,
+                ask = { translator.translateWord(opened.word) },
+                textStyle = MaterialTheme.typography.headlineMedium,
+                minHeight = 76.dp,
+                onTranslated = { meaning -> state.saveMeaning(opened.word, meaning) }
             )
             opened.sentence?.let { sentence ->
-                WordAction(
-                    label = "이 문장 번역 보기",
-                    icon = Icons.Rounded.Translate,
-                    onClick = { openWordLink(context, WordLinks.translationUrl(sentence).url) }
-                )
+                SentenceTranslation(sentence = sentence, translator = translator, key = opened)
             }
+        }
+    }
+}
+
+/**
+ * [이 문장 번역 보기]: 누르기 전에는 단추 하나, 누르면 그 자리에 문장 번역이 나온다(뜻과 같은 로딩·안내).
+ * 문장 번역은 누른 뒤에야 시작한다. 번역 데이터 받기는 단어 뜻이 이미 시작해 두었다.
+ */
+@Composable
+private fun SentenceTranslation(sentence: String, translator: WordTranslator, key: Any) {
+    var shown by remember(key) { mutableStateOf(false) }
+    if (!shown) {
+        WordAction(
+            label = "이 문장 번역 보기",
+            icon = Icons.Rounded.Translate,
+            onClick = { shown = true }
+        )
+    } else {
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
             Text(
-                text = if (opened.sentence != null) {
-                    "뜻과 번역은 네이버 영어사전·파파고에서 열려요."
-                } else {
-                    "뜻은 네이버 영어사전에서 열려요."
-                },
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = TextAlign.Center
+                text = "이 문장 번역",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
             )
+            TranslationBox(
+                translator = translator,
+                key = key,
+                ask = { translator.translateSentence(sentence) },
+                textStyle = MaterialTheme.typography.titleMedium,
+                minHeight = 64.dp
+            )
+        }
+    }
+}
+
+/**
+ * 번역 한 줄을 보이는 상자. 보이면 바로 [ask]로 번역을 묻고(한 번), 답이 올 때까지는 작은 진행 표시를 보인다. 무엇을 그릴지는
+ * [WordSheetRules.meaningLine]이 정한다. 번역 데이터를 준비하는 중이라는 답이면 준비가 끝나는 대로 [WordSheetRules.translateWhenReady]가
+ * 한 번 더 묻는다. 받기가 실패해도 저절로 다시 묻지 않는다: [다시 시도]를 누를 때만 새로 묻는다([attempt]가 효과를 새로 시작시킨다).
+ * 번역한 글이 오면 [onTranslated]로 알린다. [key]가 바뀌면(다른 창) 처음부터 다시 한다.
+ */
+@Composable
+private fun TranslationBox(
+    translator: WordTranslator,
+    key: Any,
+    ask: suspend () -> Outcome,
+    textStyle: TextStyle,
+    minHeight: Dp,
+    onTranslated: (String) -> Unit = {}
+) {
+    var outcome by remember(key) { mutableStateOf<Outcome?>(null) }
+    var attempt by remember(key) { mutableIntStateOf(0) }
+    val modelState by translator.state.collectAsStateWithLifecycle()
+    val currentAsk by rememberUpdatedState(ask)
+    val currentOnTranslated by rememberUpdatedState(onTranslated)
+
+    LaunchedEffect(translator, key, attempt) {
+        outcome = null
+        WordSheetRules.translateWhenReady(translator, { currentAsk() }) { answer ->
+            outcome = answer
+            if (answer is Outcome.Translated) currentOnTranslated(answer.text)
+        }
+    }
+
+    val line = WordSheetRules.meaningLine(outcome, modelState)
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.primaryContainer
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = minHeight)
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            when (line) {
+                is MeaningLine.Loading -> Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    CircularProgressIndicator(modifier = Modifier.size(28.dp), strokeWidth = 3.dp)
+                    line.note?.let { note ->
+                        Text(
+                            text = note,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            textAlign = TextAlign.Center
+                        )
+                    }
+                }
+
+                is MeaningLine.Text -> Text(
+                    text = line.text,
+                    style = textStyle,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                    textAlign = TextAlign.Center
+                )
+
+                is MeaningLine.Notice -> Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = line.message,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        textAlign = TextAlign.Center
+                    )
+                    if (line.canRetry) {
+                        Button(
+                            onClick = { attempt++ },
+                            modifier = Modifier.heightIn(min = 48.dp),
+                            shape = RoundedCornerShape(50)
+                        ) {
+                            Text("다시 시도")
+                        }
+                    }
+                }
+            }
         }
     }
 }
@@ -225,15 +354,3 @@ fun rememberWordSpeaker(settings: SettingsRepository): (String) -> Unit {
         }
     }
 }
-
-/**
- * 사전·번역 주소를 연다([WordLinks.open]). 열 앱이 없으면 "열 수 있는 앱이 없어요"를 잠깐 보인다.
- * 단어 창과 원어민 듣기는 바텀시트라 그 위에서도 보이게 토스트로 알린다.
- */
-fun openWordLink(context: Context, url: String) {
-    if (!WordLinks.open(context, url)) {
-        Toast.makeText(context, NO_APP_MESSAGE, Toast.LENGTH_SHORT).show()
-    }
-}
-
-private const val NO_APP_MESSAGE = "열 수 있는 앱이 없어요"

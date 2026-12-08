@@ -326,6 +326,7 @@ fun HomeScreen(
                 speechRate = state.speechRate,
                 tts = tts,
                 wordHistory = app.wordHistory,
+                translator = app.translator,
                 onRetry = viewModel::extractText,
                 onEdit = viewModel::editSentence,
                 onRemove = viewModel::removeSentence,
