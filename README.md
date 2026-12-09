@@ -139,6 +139,7 @@
 - 시험 하나만 돌릴 때: `./gradlew :app:testDebugUnitTest --tests "com.syntaxerror.readingstamp.util.BackupTest"`
 - 서명 키 설정 파일(저장소 밖)이 없으면 릴리스 APK와 앱 번들은 서명 없이 만들어지고, 플레이는 서명 없는 번들을 받지 않습니다.
 - GitHub Actions로 빌드하려면 `docs/CI_SETUP.md`를 보세요.
+- 구글 플레이에 올리는 방법은 `docs/STORE_PUBLISHING.md`를 보세요.
 - **릴리스 APK는 arm64-v8a와 armeabi-v7a 네이티브 라이브러리만 싣습니다**(실제 휴대폰·태블릿이 쓰는 CPU). 번역·글자 읽기 라이브러리가 CPU마다 따로 들어가서 x86까지 실으면 APK가 두 배 넘게 커집니다(1.3.2 릴리스 약 50MB, 모든 CPU를 실으면 약 108MB). 디버그 APK는 모든 CPU용을 싣습니다.
 - x86 에뮬레이터에서는 디버그 빌드를 쓰거나, 릴리스를 `./gradlew assembleRelease -PallAbis=true`로 만들어야 번역과 글자 읽기가 돌 수 있습니다. 사용자에게 주는 APK와 앱 번들은 이 속성 없이 만듭니다.
 
