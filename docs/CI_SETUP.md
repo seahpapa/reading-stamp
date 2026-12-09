@@ -45,7 +45,7 @@ jobs:
 
       - name: Install Android SDK packages
         run: |
-          sdkmanager --install "platform-tools" "platforms;android-35" "build-tools;35.0.0"
+          sdkmanager --install "platform-tools" "platforms;android-36.1" "build-tools;35.0.0"
 
       - name: Make gradlew executable
         run: chmod +x ./gradlew

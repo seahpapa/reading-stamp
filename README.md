@@ -2,7 +2,7 @@
 
 초등학생 아이의 **매일 영어 읽기 숙제**를 녹음하고, 부모님이 듣고 확인하는 안드로이드 앱입니다.
 
-- 판 **1.3.2**(무료 시험판) · 안드로이드 8.0(API 26) 이상 · 패키지 `com.syntaxerror.readingstamp`
+- 판 **1.3.3**(무료 시험판) · 안드로이드 8.0(API 26) 이상 · 패키지 `com.syntaxerror.readingstamp`
 - 서버 없이 이 기기 안에서 씁니다(번역 데이터를 처음 한 번 받을 때만 인터넷이 필요합니다, 3장). 광고가 없습니다.
 
 ---
@@ -126,19 +126,21 @@
 
 ## 4. 빌드·시험
 
-- 필요한 것: **JDK 17 이상**, Android SDK 35. Gradle 8.9 wrapper가 들어 있습니다(AGP 8.7.3, Kotlin 2.0.21).
+- 필요한 것: **JDK 17 이상**, Android SDK 36.1(안드로이드 16 QPR2). Gradle 8.13 wrapper가 들어 있습니다(AGP 8.13.2, Kotlin 2.0.21). 타깃 API는 36입니다.
 - Android Studio에서는 저장소 폴더를 그대로 엽니다.
 
 ```bash
 ./gradlew assembleDebug        # 디버그 APK: app/build/outputs/apk/debug/app-debug.apk
 ./gradlew testDebugUnitTest    # 단위 시험(JVM, Robolectric 포함)
+./gradlew bundleRelease        # 스토어에 올리는 앱 번들: app/build/outputs/bundle/release/app-release.aab
 ```
 
 - **첫 시험 때 Robolectric이 안드로이드 SDK 34용 jar를 내려받습니다.** 처음 한 번은 인터넷이 필요하고 시간이 조금 더 걸립니다.
 - 시험 하나만 돌릴 때: `./gradlew :app:testDebugUnitTest --tests "com.syntaxerror.readingstamp.util.BackupTest"`
+- 서명 키 설정 파일(저장소 밖)이 없으면 릴리스 APK와 앱 번들은 서명 없이 만들어지고, 플레이는 서명 없는 번들을 받지 않습니다.
 - GitHub Actions로 빌드하려면 `docs/CI_SETUP.md`를 보세요.
 - **릴리스 APK는 arm64-v8a와 armeabi-v7a 네이티브 라이브러리만 싣습니다**(실제 휴대폰·태블릿이 쓰는 CPU). 번역·글자 읽기 라이브러리가 CPU마다 따로 들어가서 x86까지 실으면 APK가 두 배 넘게 커집니다(1.3.2 릴리스 약 50MB, 모든 CPU를 실으면 약 108MB). 디버그 APK는 모든 CPU용을 싣습니다.
-- x86 에뮬레이터에서는 디버그 빌드를 쓰거나, 릴리스를 `./gradlew assembleRelease -PallAbis=true`로 만들어야 번역과 글자 읽기가 돌 수 있습니다. 사용자에게 주는 APK는 이 속성 없이 만듭니다.
+- x86 에뮬레이터에서는 디버그 빌드를 쓰거나, 릴리스를 `./gradlew assembleRelease -PallAbis=true`로 만들어야 번역과 글자 읽기가 돌 수 있습니다. 사용자에게 주는 APK와 앱 번들은 이 속성 없이 만듭니다.
 
 ---
 

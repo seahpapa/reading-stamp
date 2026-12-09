@@ -31,20 +31,25 @@ val keepAllAbis: Boolean = providers.gradleProperty("allAbis").orNull.toBoolean(
 
 android {
     namespace = "com.syntaxerror.readingstamp"
-    compileSdk = 35
+    // 안드로이드 16 QPR2(API 36.1)로 컴파일한다. 36.1은 AGP 8.13 이상과 Gradle 8.13이 필요하다.
+    compileSdk {
+        version = release(36) {
+            minorApiLevel = 1
+        }
+    }
 
     defaultConfig {
         applicationId = "com.syntaxerror.readingstamp"
         minSdk = 26
-        targetSdk = 35
-        versionCode = 6
-        versionName = "1.3.2"
+        // 구글 플레이는 새 앱과 업데이트에 타깃 API 36 이상을 요구한다(2026-08-31부터).
+        targetSdk = 36
+        versionCode = 7
+        versionName = "1.3.3"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {
             useSupportLibrary = true
         }
-        resourceConfigurations += listOf("ko", "en")
     }
 
     signingConfigs {
@@ -75,7 +80,7 @@ android {
             )
             // 서명 키 설정 파일이 없으면 null: 서명하지 않은 APK가 나온다.
             signingConfig = signingConfigs.findByName("release")
-            // 릴리스에는 실제 기기가 쓰는 ABI만 싣는다(위 keepAllAbis 설명). splits나 앱 번들은 쓰지 않는다.
+            // 릴리스에는 실제 기기가 쓰는 ABI만 싣는다(위 keepAllAbis 설명). abiFilters는 bundleRelease에도 적용된다(번들에도 두 ABI만 들어간다). splits {}는 쓰지 않고 번들 설정은 기본값이다.
             if (!keepAllAbis) {
                 ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
             }
@@ -104,6 +109,7 @@ android {
 
     androidResources {
         // Keep only the languages the app actually ships.
+        localeFilters += listOf("ko", "en")
         generateLocaleConfig = false
     }
 
