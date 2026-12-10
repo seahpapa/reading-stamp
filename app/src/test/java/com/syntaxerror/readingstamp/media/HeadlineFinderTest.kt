@@ -119,6 +119,64 @@ class HeadlineFinderTest {
         assertNull(HeadlineFinder.medianBodyHeight(wordTipsLines + vertical, OcrProfile.NEWS))
     }
 
+    // ------------------------------------------------- 제목 전체(읽어 줄 첫 문장)와 제목 후보(제목 칸, 60자)
+
+    @Test
+    fun `제목 전체는 60자에서 자르지 않고 제목 후보만 앞 60자로 자른다`() {
+        val headline = listOf(
+            line("Scientists Find a Surprising New Way to Help", 100, 100, 1040, 160),
+            line("Honey Bees Live Longer in Cold Winters", 100, 170, 960, 230)
+        )
+        val lines = headline + bodyLines
+
+        val full = HeadlineFinder.fullTitleOf(lines, OcrProfile.NEWS)
+
+        assertEquals("Scientists Find a Surprising New Way to Help Honey Bees Live Longer in Cold Winters", full)
+        // 제목 칸에 넣는 후보는 같은 글의 앞 60자다(오늘과 같다).
+        assertEquals(full?.take(60), HeadlineFinder.titleOf(lines, OcrProfile.NEWS))
+        assertEquals("Scientists Find a Surprising New Way to Help Honey Bees Live", HeadlineFinder.titleOf(lines, OcrProfile.NEWS))
+    }
+
+    @Test
+    fun `제목이 꼭 60자면 그대로이고 61자면 후보만 60자로 잘린다`() {
+        val sixty = "Scientists Find a Surprising New Way to Help Honey Bees Live"
+        val sixtyOne = sixty + "s"
+        assertEquals(60, sixty.length)
+        assertEquals(61, sixtyOne.length)
+
+        val exact = listOf(line(sixty, 100, 100, 1040, 160)) + bodyLines
+        assertEquals(sixty, HeadlineFinder.fullTitleOf(exact, OcrProfile.NEWS))
+        assertEquals(sixty, HeadlineFinder.titleOf(exact, OcrProfile.NEWS))
+
+        val over = listOf(line(sixtyOne, 100, 100, 1040, 160)) + bodyLines
+        assertEquals(sixtyOne, HeadlineFinder.fullTitleOf(over, OcrProfile.NEWS))
+        assertEquals(sixty, HeadlineFinder.titleOf(over, OcrProfile.NEWS))
+    }
+
+    @Test
+    fun `제목 전체도 줄마다 빈칸과 줄바꿈을 정리해 빈칸 하나로 잇는다`() {
+        val headline = listOf(
+            line("  The Spider   That Lives ", 180, 130, 780, 200),
+            line("\tUnderwater\n", 165, 215, 870, 300)
+        )
+
+        assertEquals("The Spider That Lives Underwater", HeadlineFinder.fullTitleOf(bodyLines + headline, OcrProfile.NEWS))
+        assertEquals("The Spider That Lives Underwater", HeadlineFinder.titleOf(bodyLines + headline, OcrProfile.NEWS))
+    }
+
+    @Test
+    fun `짧은 제목은 제목 전체와 제목 후보가 같은 글이고 큰 글씨가 없으면 둘 다 없다`() {
+        assertEquals("The Spider That Lives Underwater", HeadlineFinder.fullTitleOf(allLines, OcrProfile.NEWS))
+        assertEquals(HeadlineFinder.titleOf(allLines, OcrProfile.NEWS), HeadlineFinder.fullTitleOf(allLines, OcrProfile.NEWS))
+        // 신문 이름 줄은 건너뛰고, 큰 글씨가 없으면 제목도 없다(제목 후보와 같은 규칙).
+        val masthead = line("The KIDS TIMES", 150, 20, 1000, 110)
+        assertEquals(
+            "The Spider That Lives Underwater",
+            HeadlineFinder.fullTitleOf(listOf(masthead) + allLines, OcrProfile.NEWS)
+        )
+        assertNull(HeadlineFinder.fullTitleOf(bodyLines, OcrProfile.NEWS))
+    }
+
     private fun line(text: String, left: Int, top: Int, right: Int, bottom: Int, block: Int = 0) =
         OcrLine(text, left, top, right, bottom, block)
 }

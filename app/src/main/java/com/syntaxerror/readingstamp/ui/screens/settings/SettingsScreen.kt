@@ -46,7 +46,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
-import androidx.compose.material3.Text
+import com.syntaxerror.readingstamp.ui.components.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -61,8 +61,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
@@ -89,6 +91,7 @@ import com.syntaxerror.readingstamp.ui.theme.Success
 import com.syntaxerror.readingstamp.ui.theme.TextMain
 import com.syntaxerror.readingstamp.ui.theme.TextSub
 import com.syntaxerror.readingstamp.util.FileStore
+import com.syntaxerror.readingstamp.util.openPrivacyPolicy
 import kotlinx.coroutines.launch
 
 /**
@@ -472,6 +475,7 @@ fun SettingsScreen(
                         textAlign = TextAlign.Center
                     )
                 }
+                PrivacyPolicyLink(snackbarHostState)
             }
         }
     }
@@ -550,6 +554,34 @@ private val PRIVACY_NOTICES = listOf(
     "사진 속 글자 읽기(구글 ML Kit)는 기기 안에서 하지만, 구글에 기기와 앱 정보를 보내요.",
     "한국어 번역 데이터(약 40MB)는 처음 한 번 구글에서 받아요. 번역(구글 ML Kit)도 구글에 기기와 앱 정보를 보내요(글자 읽기와 같아요). 단어와 문장은 기기 밖으로 나가지 않아요."
 )
+
+/**
+ * 개인정보 안내 글 아래의 "개인정보 처리방침 보기" 줄(1.3.4). 구글 정책이 방침 링크를 상점뿐 아니라 앱 안에도 두라고 한다.
+ * 누르면 기본 브라우저로 방침 페이지를 연다([openPrivacyPolicy]). 열 브라우저가 없으면 짧은 안내만 보인다.
+ */
+@Composable
+internal fun PrivacyPolicyLink(snackbarHostState: SnackbarHostState) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    Box(
+        modifier = Modifier
+            .heightIn(min = Dimens.touchMin)
+            .clickable(role = Role.Button) {
+                if (!openPrivacyPolicy(context)) {
+                    scope.launch { snackbarHostState.showSnackbar("브라우저를 열 수 없어요.") }
+                }
+            }
+            .padding(horizontal = 16.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = "개인정보 처리방침 보기",
+            style = MaterialTheme.typography.labelMedium,
+            color = Blue,
+            textDecoration = TextDecoration.Underline
+        )
+    }
+}
 
 /** 받아 둔 번역 데이터를 지우기 전에 한 번 묻는다. 지워도 다시 받으면 되지만 용량이 크므로(약 40MB) 실수로 지우지 않게 한다. */
 @Composable

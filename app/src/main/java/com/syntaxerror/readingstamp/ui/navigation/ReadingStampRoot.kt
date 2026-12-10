@@ -1,9 +1,5 @@
 package com.syntaxerror.readingstamp.ui.navigation
 
-import android.Manifest
-import android.content.pm.PackageManager
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -29,21 +25,17 @@ import androidx.compose.material.icons.rounded.TaskAlt
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
+import com.syntaxerror.readingstamp.ui.components.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -55,7 +47,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.ViewModelStoreOwner
@@ -77,12 +68,15 @@ import androidx.navigation.navArgument
 import com.syntaxerror.readingstamp.AppFeatures
 import com.syntaxerror.readingstamp.ReadingStampApp
 import com.syntaxerror.readingstamp.data.model.UserRole
+import com.syntaxerror.readingstamp.data.repository.SettingsRepository
 import com.syntaxerror.readingstamp.media.OcrTextExtractor
 import com.syntaxerror.readingstamp.media.recording.RecorderHub
 import com.syntaxerror.readingstamp.media.recording.RecordingPhase
 import com.syntaxerror.readingstamp.media.recording.Take
 import com.syntaxerror.readingstamp.media.recording.TakePurpose
+import com.syntaxerror.readingstamp.ui.components.KoreanSnackbarHost
 import com.syntaxerror.readingstamp.ui.components.RecordingRecoveryDialog
+import com.syntaxerror.readingstamp.ui.components.rememberRecordingStarter
 import com.syntaxerror.readingstamp.ui.parent.ParentModeController
 import com.syntaxerror.readingstamp.ui.parent.PinChangeViewModel
 import com.syntaxerror.readingstamp.ui.parent.PinSetupScreen
@@ -267,7 +261,7 @@ private fun RoleNavigation(
 
     Scaffold(
         containerColor = Canvas,
-        snackbarHost = { SnackbarHost(snackbarHostState) },
+        snackbarHost = { KoreanSnackbarHost(snackbarHostState) },
         bottomBar = { RoleBottomBar(navController = navController, tabs = tabs) }
     ) { innerPadding ->
         CompositionLocalProvider(LocalViewModelStoreOwner provides roleOwner) {
@@ -393,6 +387,7 @@ private fun RoleNavigation(
     if (NavigationPlan.showsRecording(role)) {
         RecordingRecovery(
             recorder = app.recorder,
+            settingsRepository = app.settings,
             snackbarHostState = snackbarHostState,
             onOpenToday = { navController.navigateToTab(NavigationPlan.HOME) },
             onOpenSession = { id -> navController.navigate(NavigationPlan.detail(id)) }
@@ -413,15 +408,16 @@ private fun rememberBackAction(navController: NavController): () -> Unit = dropU
 /**
  * 녹음이 없을 때(IDLE) 앱이 죽기 전에 남은 녹음 묶음이 있으면 "저장 안 된 녹음이 있어요"를 묻는다(한 번에 하나씩, 오래된 것부터).
  * [이어서 하기]·[저장하기]는 녹음을 되살린 뒤 새 기록 녹음이면 오늘 읽기로, 다시 녹음이면 그 기록의 상세로 간다.
+ * [이어서 하기]는 녹음을 시작하는 다른 두 길처럼 마이크 권한을 먼저 받고, 알림 권한은 처음 한 번 묻는다([rememberRecordingStarter]).
  */
 @Composable
 private fun RecordingRecovery(
     recorder: RecorderHub,
+    settingsRepository: SettingsRepository,
     snackbarHostState: SnackbarHostState,
     onOpenToday: () -> Unit,
     onOpenSession: (String) -> Unit
 ) {
-    val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val recording by recorder.state.collectAsStateWithLifecycle()
     val recoverable by recorder.recoverable.collectAsStateWithLifecycle()
@@ -436,34 +432,21 @@ private fun RecordingRecovery(
         recorder.resumeRecovered(take.id)
         goTo(take)
     }
-    // 마이크 권한 창에 다녀오는 사이 화면이 다시 만들어져도 어느 녹음을 이으려 했는지 남긴다.
-    var resumeAfterPermission by rememberSaveable { mutableStateOf<String?>(null) }
-    val micPermissionLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.RequestPermission()
-    ) { granted ->
-        val takeId = resumeAfterPermission
-        resumeAfterPermission = null
-        val take = recoverable.firstOrNull { it.id == takeId }
-        when {
-            !granted -> scope.launch { snackbarHostState.showSnackbar("마이크 권한을 허용해야 이어서 녹음할 수 있어요.") }
-            take != null -> resume(take)
-        }
-    }
+    // 마이크 → 알림(처음 한 번) → 이어서 녹음 차례. 권한 창에 다녀오는 사이 화면이 다시 만들어져도 어느 녹음(묶음 id)을 이으려 했는지
+    // 남는다. 창을 다녀온 사이 그 묶음이 사라졌으면 아무것도 하지 않는다.
+    val resumeWithPermissions = rememberRecordingStarter(
+        settings = settingsRepository,
+        onMicDenied = {
+            scope.launch { snackbarHostState.showSnackbar("마이크 권한을 허용해야 이어서 녹음할 수 있어요.") }
+        },
+        onStart = { takeId -> recoverable.firstOrNull { it.id == takeId }?.let(resume) }
+    )
 
     val take = recoverable.firstOrNull() ?: return
     if (recording.phase != RecordingPhase.IDLE) return
     RecordingRecoveryDialog(
         take = take,
-        onResume = {
-            val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) ==
-                PackageManager.PERMISSION_GRANTED
-            if (granted) {
-                resume(take)
-            } else {
-                resumeAfterPermission = take.id
-                micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
-            }
-        },
+        onResume = { resumeWithPermissions(take.id) },
         onOpen = {
             recorder.openRecovered(take.id)
             goTo(take)

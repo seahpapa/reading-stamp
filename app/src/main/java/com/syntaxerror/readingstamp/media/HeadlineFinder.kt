@@ -62,13 +62,22 @@ object HeadlineFinder {
         return headline
     }
 
-    /** [headline] 줄의 글자를 공백 하나로 이은 제목 후보. 60자에서 자르고 끝에 남은 빈칸은 뗀다. 제목 줄이 없으면 null. */
-    fun titleOf(lines: List<OcrLine>, profile: OcrProfile): String? =
+    /**
+     * [headline] 줄의 글자를 줄마다 빈칸을 정리해(겹친 빈칸과 줄바꿈은 빈칸 하나로) 공백 하나로 이은 제목 전체. 자르지 않는다. 제목 줄이
+     * 없으면 null. 원어민 먼저 듣기가 첫 문장으로 읽어 주는 제목이다([ExtractedText.withTitleSentence]). 제목 칸에 넣는 후보는 이것을
+     * 60자에서 자른 [titleOf]다.
+     */
+    fun fullTitleOf(lines: List<OcrLine>, profile: OcrProfile): String? =
         headline(lines, profile)
             .joinToString(" ") { it.text.replace(WHITESPACE, " ").trim() }
-            .take(MAX_TITLE_LENGTH)
-            .trimEnd()
             .takeIf { it.isNotEmpty() }
+
+    /** [fullTitleOf]를 제목 칸과 같은 60자에서 자르고 끝에 남은 빈칸은 뗀 제목 후보. 제목 줄이 없으면 null. */
+    fun titleOf(lines: List<OcrLine>, profile: OcrProfile): String? =
+        fullTitleOf(lines, profile)
+            ?.take(MAX_TITLE_LENGTH)
+            ?.trimEnd()
+            ?.takeIf { it.isNotEmpty() }
 
     /** 큰 줄: 가로 줄이고 영어 글자가 있고 높이가 기준([median])의 [LARGE_RATIO]배 이상. */
     internal fun isLarge(line: OcrLine, median: Int): Boolean =

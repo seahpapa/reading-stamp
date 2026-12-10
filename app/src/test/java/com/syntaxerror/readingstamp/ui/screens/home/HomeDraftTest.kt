@@ -3,6 +3,10 @@ package com.syntaxerror.readingstamp.ui.screens.home
 import androidx.lifecycle.SavedStateHandle
 import com.syntaxerror.readingstamp.data.model.ReadingCategory
 import com.syntaxerror.readingstamp.media.ExtractedText
+import com.syntaxerror.readingstamp.media.ExtractedText.Companion.fromPages
+import com.syntaxerror.readingstamp.media.KidsTimesFixture
+import com.syntaxerror.readingstamp.media.OcrLine
+import com.syntaxerror.readingstamp.media.OcrProfile
 import com.syntaxerror.readingstamp.ui.screens.home.TitleAutofill.TitleState
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -130,5 +134,130 @@ class HomeDraftTest {
             assertEquals(draft.title, HomeDraft.readFrom(handle).title)
             assertEquals(draft.title, HomeDraft.fromTake(draft.toTakeDraft()).title)
         }
+    }
+
+    // ---------------------------------------------------------- 제목은 목록의 첫 문장일 뿐이다(결정 33)
+
+    private val spiderTitle = "The Spider That Lives Underwater"
+
+    /** 제목이 첫 문장으로 들어간, 사진 한 장을 읽은 결과. 제목 칸에 넣을 후보도 같은 제목이다. */
+    private fun readWithTitle() = ExtractedText(
+        sentences = listOf(spiderTitle, "Most spiders stay on land.", "First, it spins a silk shelter."),
+        scannedPhotos = 1,
+        skippedLines = 27,
+        titleCandidate = spiderTitle
+    )
+
+    private fun photoDraft() = HomeDraft(category = ReadingCategory.NEWS, photoNames = listOf("p1.jpg"))
+
+    @Test
+    fun `사진을 읽은 결과의 첫 문장과 제목 칸은 같은 제목이다`() {
+        val result = fromPages(listOf(KidsTimesFixture.allLines), scanned = 1, profile = OcrProfile.NEWS)
+
+        val draft = photoDraft().withReading(result)
+
+        assertEquals(TitleState(spiderTitle, auto = true), draft.title)
+        assertEquals(spiderTitle, draft.extracted?.sentences?.first())
+        // 기록에 남는 글도 제목이 첫 줄이다.
+        assertEquals(spiderTitle, draft.extractedText?.lines()?.first())
+    }
+
+    @Test
+    fun `제목이 60자를 넘으면 제목 칸에는 앞 60자만 들어가고 읽어 주는 첫 문장은 제목 전체다`() {
+        val full = "Scientists Find a Surprising New Way to Help Honey Bees Live Longer in Cold Winters"
+        val page = listOf(
+            OcrLine("Scientists Find a Surprising New Way to Help", 100, 100, 1040, 160),
+            OcrLine("Honey Bees Live Longer in Cold Winters", 100, 170, 960, 230)
+        ) + KidsTimesFixture.bodyLines
+        val result = fromPages(listOf(page), scanned = 1, profile = OcrProfile.NEWS)
+
+        val draft = photoDraft().withReading(result)
+
+        // 제목 칸은 60자 한도에서 자른 후보다(오늘과 같다). 읽어 주는 첫 문장은 자르지 않은 제목이다.
+        assertEquals(TitleState("Scientists Find a Surprising New Way to Help Honey Bees Live", auto = true), draft.title)
+        assertEquals(60, draft.title.text.length)
+        assertEquals(full, draft.extracted?.sentences?.first())
+        assertEquals(full, draft.extractedText?.lines()?.first())
+
+        // 문장을 고치거나 빼도 칸은 그대로고, 다시 읽어도 제목이 쌓이지 않는다.
+        assertEquals(draft.title, draft.withSentence(0, "Honey Bees Live Longer").title)
+        assertEquals(draft.title, draft.withoutSentence(0).title)
+        val again = draft.withoutSentence(0).copy(extracted = null).withReading(result)
+        assertEquals(result.sentences, again.extracted?.sentences)
+        assertEquals(1, again.extracted?.sentences?.count { it == full })
+        assertEquals(draft.title, again.title)
+
+        // 저장했다 복원해도 첫 문장은 제목 전체다.
+        val handle = SavedStateHandle()
+        draft.writeTo(handle)
+        assertEquals(full, HomeDraft.readFrom(handle).extracted?.sentences?.first())
+        assertEquals(full, HomeDraft.fromTake(draft.toTakeDraft()).extracted?.sentences?.first())
+    }
+
+    @Test
+    fun `제목이 첫 문장인 목록은 화면 상태 저장과 녹음 묶음을 거쳐도 그대로다`() {
+        val read = readWithTitle()
+        val draft = photoDraft().withReading(read)
+
+        val handle = SavedStateHandle()
+        draft.writeTo(handle)
+        val restored = HomeDraft.readFrom(handle)
+
+        assertEquals(read.sentences, restored.extracted?.sentences)
+        assertEquals(draft.title, restored.title)
+        // 제목은 목록의 한 문장일 뿐이라 따로 남기는 제목 상태가 없다. 복원은 제목 후보를 만들지 않아 제목 칸을 다시 채우지 않는다.
+        assertNull(restored.extracted?.titleCandidate)
+
+        val taken = HomeDraft.fromTake(draft.toTakeDraft())
+        assertEquals(read.sentences, taken.extracted?.sentences)
+        assertEquals(draft.extractedText, taken.extractedText)
+        assertNull(taken.extracted?.titleCandidate)
+    }
+
+    @Test
+    fun `제목 문장도 다른 문장처럼 고치고 뺄 수 있고 제목 칸은 그대로다`() {
+        val read = readWithTitle()
+        val draft = photoDraft().withReading(read)
+        assertEquals(TitleState(spiderTitle, auto = true), draft.title)
+
+        // 고치기: 줄바꿈과 겹친 공백은 줄이고, 제목 칸은 건드리지 않는다.
+        val edited = draft.withSentence(0, "The Spider That\n Lives  Underwater!")
+        assertEquals("The Spider That Lives Underwater!", edited.extracted?.sentences?.first())
+        assertEquals(read.sentences.drop(1), edited.extracted?.sentences?.drop(1))
+        assertEquals(draft.title, edited.title)
+
+        // 빼기: 뺀 제목은 듣기에도 기록에도 남지 않고, 제목 칸은 그대로다.
+        val removed = draft.withoutSentence(0)
+        assertEquals(read.sentences.drop(1), removed.extracted?.sentences)
+        assertEquals("Most spiders stay on land.\nFirst, it spins a silk shelter.", removed.extractedText)
+        assertEquals(draft.title, removed.title)
+
+        // 아이가 제목 칸을 지우고 제목 문장을 빼도 칸을 다시 채우지 않는다. 저장했다 복원해도 마찬가지다.
+        val cleared = draft.withTitle("").withoutSentence(0)
+        assertEquals(TitleState(""), cleared.title)
+        val handle = SavedStateHandle()
+        cleared.writeTo(handle)
+        assertEquals(TitleState(""), HomeDraft.readFrom(handle).title)
+        assertEquals(read.sentences.drop(1), HomeDraft.readFrom(handle).extracted?.sentences)
+    }
+
+    @Test
+    fun `다시 읽어도 제목 문장은 새로 읽은 목록의 첫 문장 하나뿐이다`() {
+        val read = readWithTitle()
+        val draft = photoDraft().withReading(read)
+
+        // 읽은 결과가 있는 초안에 다시 읽은 결과를 넣어도 제목이 쌓이지 않는다(결과를 통째로 바꾼다).
+        val again = draft.withReading(read)
+        assertEquals(read.sentences, again.extracted?.sentences)
+        assertEquals(1, again.extracted?.sentences?.count { it == spiderTitle })
+
+        // 제목 문장을 뺐다가 [다시 읽기]: 읽은 결과를 비우고 처음부터 다시 읽으면 제목이 첫 문장으로 돌아온다.
+        val reread = draft.withoutSentence(0).copy(extracted = null).withReading(read)
+        assertEquals(read.sentences, reread.extracted?.sentences)
+
+        // 아이가 친 제목은 다시 읽어도 덮이지 않는다. 읽어 주는 첫 문장은 사진에서 읽은 제목이다.
+        val typed = draft.withTitle("우리 책").copy(extracted = null).withReading(read)
+        assertEquals(TitleState("우리 책"), typed.title)
+        assertEquals(spiderTitle, typed.extracted?.sentences?.first())
     }
 }

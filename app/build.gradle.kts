@@ -43,8 +43,8 @@ android {
         minSdk = 26
         // 구글 플레이는 새 앱과 업데이트에 타깃 API 36 이상을 요구한다(2026-08-31부터).
         targetSdk = 36
-        versionCode = 7
-        versionName = "1.3.3"
+        versionCode = 8
+        versionName = "1.3.4"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {

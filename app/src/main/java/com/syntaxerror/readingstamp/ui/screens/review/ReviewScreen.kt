@@ -3,6 +3,8 @@ package com.syntaxerror.readingstamp.ui.screens.review
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -20,7 +22,7 @@ import androidx.compose.material.icons.rounded.TaskAlt
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
+import com.syntaxerror.readingstamp.ui.components.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
@@ -185,12 +187,10 @@ private fun PendingCard(session: ReadingSession, onClick: () -> Unit) {
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.SemiBold,
                     color = TextMain,
-                    maxLines = 1,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f)
                 )
-                Spacer(Modifier.width(8.dp))
-                WaitingPill()
             }
             Spacer(Modifier.height(6.dp))
             Text(
@@ -215,6 +215,9 @@ private fun PendingCard(session: ReadingSession, onClick: () -> Unit) {
                     color = Blue
                 )
                 Spacer(Modifier.weight(1f))
+                // 확인 대기 표시는 제목 줄이 아니라 이 줄에 둔다. 제목 줄에 두면 작은 화면·큰 글자에서 제목이 석 줄로 잘렸다.
+                WaitingPill()
+                Spacer(Modifier.width(4.dp))
                 Icon(
                     Icons.Rounded.ChevronRight,
                     contentDescription = null,
@@ -226,6 +229,7 @@ private fun PendingCard(session: ReadingSession, onClick: () -> Unit) {
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun RecentRow(
     session: ReadingSession,
@@ -243,16 +247,21 @@ private fun RecentRow(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Column(Modifier.weight(1f)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = session.title,
+                        style = MaterialTheme.typography.titleSmall,
+                        color = TextMain,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Spacer(Modifier.height(2.dp))
+                    // 스티커는 날짜·시간 옆에 두고 자리가 모자라면 다음 줄로 내린다(제목 옆에 두면 작은 화면·큰 글자에서 제목이 잘렸다).
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text(
-                            text = session.title,
-                            style = MaterialTheme.typography.titleSmall,
-                            color = TextMain,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f, fill = false)
+                            text = "${formatFriendlyDate(session.date)} · ${formatDuration(session.durationSec)}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = TextSub
                         )
-                        Spacer(Modifier.width(6.dp))
                         val sticker = session.effectiveSticker
                         if (sticker != StickerType.NONE) {
                             Text(
@@ -262,12 +271,6 @@ private fun RecentRow(
                             )
                         }
                     }
-                    Spacer(Modifier.height(2.dp))
-                    Text(
-                        text = "${formatFriendlyDate(session.date)} · ${formatDuration(session.durationSec)}",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = TextSub
-                    )
                 }
                 Spacer(Modifier.width(8.dp))
                 DonePill(text = "확인 완료")

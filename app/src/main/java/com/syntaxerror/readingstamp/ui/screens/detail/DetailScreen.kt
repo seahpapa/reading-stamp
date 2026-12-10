@@ -1,11 +1,7 @@
 package com.syntaxerror.readingstamp.ui.screens.detail
 
 import com.syntaxerror.readingstamp.ui.theme.Dimens
-import android.Manifest
-import android.content.pm.PackageManager
 import android.widget.Toast
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -55,7 +51,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
+import com.syntaxerror.readingstamp.ui.components.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -85,7 +81,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.syntaxerror.readingstamp.R
 import com.syntaxerror.readingstamp.ReadingStampApp
@@ -108,6 +103,7 @@ import com.syntaxerror.readingstamp.ui.components.StarRatingDisplay
 import com.syntaxerror.readingstamp.ui.components.StickerPicker
 import com.syntaxerror.readingstamp.ui.components.collectPlayback
 import com.syntaxerror.readingstamp.ui.components.formatTimer
+import com.syntaxerror.readingstamp.ui.components.rememberRecordingStarter
 import com.syntaxerror.readingstamp.ui.theme.Blue
 import com.syntaxerror.readingstamp.ui.theme.BlueSoft
 import com.syntaxerror.readingstamp.ui.theme.BlueSoftStrong
@@ -146,7 +142,7 @@ fun DetailScreen(
 
     var speed by remember { mutableFloatStateOf(1.0f) }
     var showDeleteConfirm by remember { mutableStateOf(false) }
-    var showExtracted by remember { mutableStateOf(false) }
+    var showExtracted by rememberSaveable { mutableStateOf(false) }
     var showMenu by remember { mutableStateOf(false) }
 
     // 공유는 녹음을 .m4a로 담는 동안 잠깐 걸린다. 그동안 다시 누르면 무시한다(공유 폴더를 비우고 다시 만들므로).
@@ -385,18 +381,19 @@ fun DetailScreen(
                             PlayerPill(
                                 text = "-5초",
                                 onClick = { player.seekBy(-5_000) },
-                                modifier = Modifier.weight(1f)
+                                modifier = Modifier.weight(0.75f)
                             )
                             Surface(
                                 onClick = { player.toggle(audioFile) },
-                                modifier = Modifier.weight(1.25f),
+                                // '일시정지'가 두 줄로 꺾이지 않게 가운데 단추를 넓게 잡는다(작은 화면·큰 글자에서도 한 줄).
+                                modifier = Modifier.weight(1.7f),
                                 shape = RoundedCornerShape(50),
                                 color = Blue
                             ) {
                                 Row(
                                     modifier = Modifier
                                         .heightIn(min = 44.dp)
-                                        .padding(horizontal = 10.dp, vertical = 10.dp),
+                                        .padding(horizontal = 6.dp, vertical = 10.dp),
                                     horizontalArrangement = Arrangement.Center,
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
@@ -422,7 +419,7 @@ fun DetailScreen(
                             PlayerPill(
                                 text = "+5초",
                                 onClick = { player.seekBy(5_000) },
-                                modifier = Modifier.weight(1f)
+                                modifier = Modifier.weight(0.75f)
                             )
                             SpeedButton(
                                 speed = speed,
@@ -430,7 +427,8 @@ fun DetailScreen(
                                     speed = it
                                     player.setSpeed(it)
                                 },
-                                modifier = Modifier.weight(0.9f)
+                                // "0.75x"·"1.25x"가 글자 1.3 × 폭 360dp에서도 한 줄이어야 해서 배속 단추를 조금 넓게 잡는다.
+                                modifier = Modifier.weight(0.8f)
                             )
                         }
                     }
@@ -795,7 +793,9 @@ private fun SpeedButton(
                     text = "${formatSpeedLabel(speed)}x",
                     style = MaterialTheme.typography.labelMedium,
                     fontWeight = FontWeight.Medium,
-                    color = Blue
+                    color = Blue,
+                    // 자리가 모자라도 "0.7/5x"처럼 숫자 가운데서 꺾이지 않게 한 줄로 둔다.
+                    maxLines = 1
                 )
             }
         }
@@ -1026,7 +1026,7 @@ private class RerecordState(
     val onDiscard: () -> Unit
 )
 
-/** 녹음 상태에서 이 기록의 다시 녹음 판을 만든다. 시작·다시 녹음은 마이크 권한을 먼저 받는다. */
+/** 녹음 상태에서 이 기록의 다시 녹음 판을 만든다. 시작·다시 녹음은 마이크 권한을 먼저 받고, 알림 권한은 처음 한 번 묻는다. */
 @Composable
 private fun rememberRerecordState(
     viewModel: DetailViewModel,
@@ -1038,34 +1038,17 @@ private fun rememberRerecordState(
     val app = context.applicationContext as ReadingStampApp
     val scope = rememberCoroutineScope()
 
-    // 권한 창에 다녀오는 사이 화면이 다시 만들어져도 무엇을 하려 했는지 남긴다.
-    var micAction by rememberSaveable { mutableStateOf<String?>(null) }
-    val runMicAction: (String) -> Unit = { action ->
-        if (action == MIC_RETAKE) viewModel.retakeRerecord() else viewModel.startRerecord()
-    }
-    val micPermissionLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.RequestPermission()
-    ) { granted ->
-        val action = micAction
-        micAction = null
-        if (!granted) {
+    // 마이크 → 알림(처음 한 번) → 시작 차례는 세 길이 함께 쓰는 rememberRecordingStarter가 맡는다. 권한 창에 다녀오는 사이
+    // 화면이 다시 만들어져도 무엇을 하려 했는지 남는다.
+    val withMic = rememberRecordingStarter(
+        settings = app.settings,
+        onMicDenied = {
             scope.launch { snackbarHostState.showSnackbar("마이크 권한을 허용해야 녹음할 수 있어요.") }
-        } else if (action != null) {
-            runMicAction(action)
+        },
+        onStart = { action ->
+            if (action == MIC_RETAKE) viewModel.retakeRerecord() else viewModel.startRerecord()
         }
-    }
-    val withMic: (String) -> Unit = { action ->
-        val granted = ContextCompat.checkSelfPermission(
-            context,
-            Manifest.permission.RECORD_AUDIO
-        ) == PackageManager.PERMISSION_GRANTED
-        if (granted) {
-            runMicAction(action)
-        } else {
-            micAction = action
-            micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
-        }
-    }
+    )
 
     val thisTake = recording.phase != RecordingPhase.IDLE &&
         recording.purpose == TakePurpose.RERECORD && recording.sessionId == sessionId

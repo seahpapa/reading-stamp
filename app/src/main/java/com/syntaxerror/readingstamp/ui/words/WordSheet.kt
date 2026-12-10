@@ -24,7 +24,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
+import com.syntaxerror.readingstamp.ui.components.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -36,6 +36,8 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -66,13 +68,19 @@ data class OpenedWord(val word: String, val sentence: String?)
 
 /**
  * 단어 창을 여닫는 상태. [open]은 창을 열면서 그 단어를 찾아본 단어에 남긴다(추가 설계 5.4: 창을 열면 남긴다).
- * 남기는 일은 여는 그때 한 번만 한다. 화면을 다시 그려도 다시 남기지 않는다. 창이 뜻을 번역해 보이면 [saveMeaning]이 그 뜻도 남긴다.
+ * 남기는 일은 여는 그때 한 번만 한다. 화면을 다시 그려도, 화면이 다시 만들어져 창이 복원돼도 다시 남기지 않는다. 창이 뜻을 번역해
+ * 보이면 [saveMeaning]이 그 뜻도 남긴다.
+ *
+ * 열린 창은 화면이 다시 만들어져도(회전, 글자 크기·창 크기 변경, 앱이 뒤에서 죽었다 돌아옴) 같은 단어로 다시 열린다
+ * ([rememberWordSheetState], [saver]). 남기는 것은 열린 단어와 그 문장 글자뿐이다. 뜻은 창이 다시 열릴 때 새로 불러온다.
+ * [history]는 저장하지 않고 복원할 때 다시 연결한다. [restored]가 있으면 그 창이 열린 채 시작한다(복원용이고, 찾아본 단어에는
+ * 남기지 않는다).
  */
 @Stable
-class WordSheetState(private val history: WordHistoryRepository) {
+class WordSheetState(private val history: WordHistoryRepository, restored: OpenedWord? = null) {
 
     /** 지금 연 단어 창. 닫혀 있으면 null. */
-    var opened: OpenedWord? by mutableStateOf(null)
+    var opened: OpenedWord? by mutableStateOf(restored)
         private set
 
     /** [word](정리한 단어)의 창을 연다. [sentence]가 있으면 [이 문장 번역 보기]가 생긴다. */
@@ -89,11 +97,47 @@ class WordSheetState(private val history: WordHistoryRepository) {
     fun saveMeaning(word: String, meaning: String) {
         history.setMeaning(word, meaning)
     }
+
+    companion object {
+
+        /**
+         * 단어 창 상태를 화면 상태 저장소(화면이 다시 만들어지거나 앱이 뒤에서 죽었다 돌아와도 남는 곳)에 맡기는 저장기. 열린 창이면
+         * 단어와 문장 글자만 남긴다(문장이 없으면 단어 하나, 있으면 단어와 문장 둘). 닫힌 창은 남길 것이 없어서 null이고, 그래서 닫은
+         * 창은 복원되지 않는다. 복원은 같은 단어와 문장의 창을 열린 채로 만들 뿐 창을 새로 여는 일(찾아본 단어에 남기기)은 하지
+         * 않는다. 읽을 수 없는 값은 복원하지 않아(null) 닫힌 창으로 시작한다.
+         */
+        fun saver(history: WordHistoryRepository): Saver<WordSheetState, Any> = Saver(
+            save = { state ->
+                state.opened?.let { opened ->
+                    ArrayList<String>(2).apply {
+                        add(opened.word)
+                        opened.sentence?.let { sentence -> add(sentence) }
+                    }
+                }
+            },
+            restore = { saved -> restoreOpened(saved)?.let { opened -> WordSheetState(history, restored = opened) } }
+        )
+
+        /** [saver]가 남긴 값에서 열린 단어를 되살린다. 모양이 맞지 않거나 단어가 비었으면 null. */
+        private fun restoreOpened(saved: Any): OpenedWord? {
+            val parts = saved as? List<*> ?: return null
+            if (parts.size !in 1..2 || parts.any { it !is String }) return null
+            val word = parts[0] as String
+            if (word.isBlank()) return null
+            return OpenedWord(word, sentence = parts.getOrNull(1) as String?)
+        }
+    }
 }
 
+/**
+ * 단어 창 상태를 만든다. 화면이 다시 만들어져도(회전, 글자 크기·창 크기 변경) 열린 창이 같은 단어로 남는다([WordSheetState.saver]).
+ * 닫은 창은 남지 않는다.
+ */
 @Composable
-fun rememberWordSheetState(history: WordHistoryRepository): WordSheetState =
-    remember(history) { WordSheetState(history) }
+fun rememberWordSheetState(history: WordHistoryRepository): WordSheetState {
+    val saver = remember(history) { WordSheetState.saver(history) }
+    return rememberSaveable(history, saver = saver) { WordSheetState(history) }
+}
 
 /**
  * 단어 창(아래에서 올라오는 창): 단어(크게), [발음 듣기], 뜻, 문장이 있으면 [이 문장 번역 보기].

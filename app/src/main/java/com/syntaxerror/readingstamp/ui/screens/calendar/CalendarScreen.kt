@@ -13,9 +13,11 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -40,7 +42,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
+import com.syntaxerror.readingstamp.ui.components.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -594,8 +596,27 @@ private fun SessionCard(
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.SemiBold,
                     color = if (!childMode && session.parentChecked) Success else TextMain,
-                    maxLines = 1,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+            Spacer(Modifier.height(5.dp))
+            // 확인 표시는 제목 줄이 아니라 이 줄에 둔다. 제목 줄에 두면 작은 화면·큰 글자에서 제목이 잘렸다.
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = buildString {
+                        if (showDate) append("${formatShortDate(session.date)} · ")
+                        append(formatDuration(session.durationSec))
+                        val photos = session.photoPaths.size
+                        if (photos > 0) append(" · 사진 ${photos}장")
+                        if (!childMode) {
+                            append(" · ")
+                            append(if (session.parentChecked) "칭찬 완료" else "부모 확인 대기중")
+                        }
+                    },
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (!childMode && session.parentChecked) Success else TextSub,
                     modifier = Modifier.weight(1f)
                 )
                 if (childMode) {
@@ -607,21 +628,6 @@ private fun SessionCard(
                     }
                 }
             }
-            Spacer(Modifier.height(5.dp))
-            Text(
-                text = buildString {
-                    if (showDate) append("${formatShortDate(session.date)} · ")
-                    append(formatDuration(session.durationSec))
-                    val photos = session.photoPaths.size
-                    if (photos > 0) append(" · 사진 ${photos}장")
-                    if (!childMode) {
-                        append(" · ")
-                        append(if (session.parentChecked) "칭찬 완료" else "부모 확인 대기중")
-                    }
-                },
-                style = MaterialTheme.typography.labelSmall,
-                color = if (!childMode && session.parentChecked) Success else TextSub
-            )
 
             // 아이 모드: 부모님이 보낸 스티커와 한 줄 메모를 그대로 보여 준다.
             if (childMode && session.parentChecked) {
@@ -712,14 +718,17 @@ private fun GrowthCompareCard(
             overflow = TextOverflow.Ellipsis
         )
         Spacer(Modifier.height(12.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(
+            modifier = Modifier.height(IntrinsicSize.Min),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
             CompareButton(
                 label = "${formatShortDate(selected.first.date)} 첫 녹음 (${formatDuration(selected.first.durationSec)})",
                 session = selected.first,
                 currentPath = currentPath,
                 isPlaying = isPlaying,
                 filled = false,
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.weight(1f).fillMaxHeight(),
                 onPlay = onPlay
             )
             CompareButton(
@@ -728,7 +737,7 @@ private fun GrowthCompareCard(
                 currentPath = currentPath,
                 isPlaying = isPlaying,
                 filled = true,
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.weight(1f).fillMaxHeight(),
                 onPlay = onPlay
             )
         }
@@ -779,6 +788,7 @@ private fun CompareButton(
     ) {
         Row(
             modifier = Modifier
+                .fillMaxHeight()
                 .heightIn(min = 44.dp)
                 .padding(horizontal = 10.dp, vertical = 9.dp),
             verticalAlignment = Alignment.CenterVertically
@@ -794,9 +804,7 @@ private fun CompareButton(
                 text = label,
                 style = MaterialTheme.typography.labelSmall,
                 fontWeight = FontWeight.Medium,
-                color = if (filled) Color.White else TextMain,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+                color = if (filled) Color.White else TextMain
             )
         }
     }

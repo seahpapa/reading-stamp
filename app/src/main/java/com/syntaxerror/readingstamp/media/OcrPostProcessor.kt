@@ -117,7 +117,7 @@ object OcrPostProcessor {
      * 채택된 문단이 하나도 없으면 빈 [OcrBody]를 돌려준다(억지로 깨진 문장을 만들지 않는다).
      */
     fun process(lines: List<OcrLine>, profile: OcrProfile = OcrProfile.NEWS): OcrBody {
-        val kept = withoutOffSizeLines(filterLines(lines, profile), profile)
+        val kept = bodyCandidates(lines, profile)
 
         val acceptedParagraphs = mutableListOf<String>()
         val sentences = mutableListOf<String>()
@@ -146,6 +146,13 @@ object OcrPostProcessor {
             keptLines = kept.size
         )
     }
+
+    /**
+     * 한 장의 줄 가운데 본문 후보로 남는 줄: 줄 거르기([filterLines])를 통과하고 글씨 크기가 본문과 다르다고 빠지지 않은 줄이다
+     * ([withoutOffSizeLines]). [process]가 문단을 묶기 전에 쓰고, 이 밖의 줄이 건너뛴 줄이다([OcrBody.droppedLines]).
+     */
+    internal fun bodyCandidates(lines: List<OcrLine>, profile: OcrProfile): List<OcrLine> =
+        withoutOffSizeLines(filterLines(lines, profile), profile)
 
     /** 산문 문장이 하나 이상이고 문장의 절반 이상이 산문이다. */
     private fun hasProseMajority(proseCount: Int, sentenceCount: Int): Boolean =

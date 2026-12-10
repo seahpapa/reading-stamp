@@ -1,8 +1,6 @@
 package com.syntaxerror.readingstamp.ui.screens.home
 
 import com.syntaxerror.readingstamp.ui.theme.Dimens
-import android.Manifest
-import android.content.pm.PackageManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -47,7 +45,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
+import com.syntaxerror.readingstamp.ui.components.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -69,7 +67,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.syntaxerror.readingstamp.ReadingStampApp
 import com.syntaxerror.readingstamp.data.model.ReadingCategory
@@ -89,6 +86,7 @@ import com.syntaxerror.readingstamp.ui.components.RecordingPanel
 import com.syntaxerror.readingstamp.ui.components.SectionCard
 import com.syntaxerror.readingstamp.ui.components.StarRatingDisplay
 import com.syntaxerror.readingstamp.ui.components.StarRatingSelector
+import com.syntaxerror.readingstamp.ui.components.rememberRecordingStarter
 import com.syntaxerror.readingstamp.ui.theme.Blue
 import com.syntaxerror.readingstamp.ui.theme.BlueSoft
 import com.syntaxerror.readingstamp.ui.theme.CardBorder
@@ -154,35 +152,18 @@ fun HomeScreen(
         }
     }
 
-    // ---------------------------------------------------------------- 시작·다시 녹음(마이크 권한)
-    // 권한 창에 다녀오는 사이 화면이 다시 만들어져도 무엇을 하려 했는지 남긴다.
-    var micAction by rememberSaveable { mutableStateOf<String?>(null) }
-    val runMicAction: (String) -> Unit = { action ->
-        if (action == MIC_RETAKE) viewModel.retakeRecording() else viewModel.startRecording()
-    }
-    val micPermissionLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.RequestPermission()
-    ) { granted ->
-        val action = micAction
-        micAction = null
-        if (!granted) {
+    // ---------------------------------------------------------------- 시작·다시 녹음(마이크·알림 권한)
+    // 마이크 → 알림(처음 한 번) → 시작 차례는 세 길이 함께 쓰는 rememberRecordingStarter가 맡는다. 권한 창에 다녀오는 사이
+    // 화면이 다시 만들어져도 무엇을 하려 했는지 남는다.
+    val withMic = rememberRecordingStarter(
+        settings = app.settings,
+        onMicDenied = {
             scope.launch { snackbarHostState.showSnackbar("마이크 권한을 허용해야 녹음할 수 있어요.") }
-        } else if (action != null) {
-            runMicAction(action)
+        },
+        onStart = { action ->
+            if (action == MIC_RETAKE) viewModel.retakeRecording() else viewModel.startRecording()
         }
-    }
-    val withMic: (String) -> Unit = { action ->
-        val granted = ContextCompat.checkSelfPermission(
-            context,
-            Manifest.permission.RECORD_AUDIO
-        ) == PackageManager.PERMISSION_GRANTED
-        if (granted) {
-            runMicAction(action)
-        } else {
-            micAction = action
-            micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
-        }
-    }
+    )
 
     // 다시 녹음(상세)이 진행 중이면 그 안내만 보인다. 이 화면의 판이 그 녹음을 건드리지 않게 한다.
     val otherRecording = recording.phase != RecordingPhase.IDLE && recording.purpose != TakePurpose.NEW_SESSION
@@ -205,7 +186,8 @@ fun HomeScreen(
         ActivityResultContracts.PickMultipleVisualMedia(HomeViewModel.MAX_PHOTOS)
     ) { uris -> viewModel.addPhotosFromUris(uris) }
 
-    var showListeningSheet by remember { mutableStateOf(false) }
+    // 열린 원어민 먼저 듣기 시트는 화면이 다시 만들어져도(회전, 글자 크기·창 크기 변경) 다시 열려 있다. 닫으면 닫힌 채 남는다.
+    var showListeningSheet by rememberSaveable { mutableStateOf(false) }
 
     // ---------------------------------------------------------------- 화면
     Box(Modifier.fillMaxSize()) {
@@ -787,17 +769,17 @@ private fun NativeListeningCard(state: HomeUiState, onOpen: () -> Unit) {
                 Spacer(Modifier.height(2.dp))
                 Text(
                     text = when {
-                        !state.hasPhotos -> "사진을 붙이면 영어 본문을 원어민 발음으로 들려줘요"
+                        !state.hasPhotos -> "사진을 등록하면 영어 본문을 원어민 발음으로 들려줘요"
                         state.isExtracting -> "사진에서 영어 본문을 읽는 중이에요"
                         extracted != null -> "문장 ${extracted.sentences.size}개를 찾았어요 · 탭해서 듣기"
                         else -> "사진 속 영어 본문을 찾아 원어민 발음으로 들려줘요"
                     },
                     style = MaterialTheme.typography.labelSmall,
-                    color = TextSub,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
+                    color = TextSub
                 )
             }
+            // 안내 글이 오른쪽 단추·글자에 붙지 않게 띄운다.
+            Spacer(Modifier.width(8.dp))
             if (state.hasPhotos) {
                 Surface(
                     onClick = onOpen,
@@ -863,11 +845,10 @@ private fun WordSearchCard(onOpen: () -> Unit) {
                 Text(
                     text = "모르는 영어 단어를 찾고, 찾아본 단어를 다시 봐요",
                     style = MaterialTheme.typography.labelSmall,
-                    color = TextSub,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
+                    color = TextSub
                 )
             }
+            Spacer(Modifier.width(8.dp))
             Icon(
                 Icons.Rounded.ChevronRight,
                 contentDescription = null,
@@ -919,7 +900,7 @@ private fun TodayCard(
                                 text = session.title,
                                 style = MaterialTheme.typography.titleSmall,
                                 color = TextMain,
-                                maxLines = 1,
+                                maxLines = 2,
                                 overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.weight(1f, fill = false)
                             )

@@ -32,7 +32,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Text
+import com.syntaxerror.readingstamp.ui.components.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -309,15 +309,17 @@ fun NativeListeningSheet(
                                 }
                             )
                         }
+                        // 안내 글은 목록 맨 끝에 둔다. 작은 화면에서는 목록이 시트의 남는 자리를 다 써서, 목록 밖에 두면 안내 글이 잘려 보이지 않는다.
+                        item {
+                            Text(
+                                text = "단어를 누르면 발음과 뜻을 볼 수 있어요. 줄 끝의 듣기 단추를 누르면 그 문장만 들려줘요.\n" +
+                                    "글자가 틀렸으면 고치기, 필요 없는 문장은 빼기를 눌러요. 사진 ${scannedPhotos}장에서 읽은 문장이에요.",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(top = 6.dp)
+                            )
+                        }
                     }
-
-                    Spacer(Modifier.height(10.dp))
-                    Text(
-                        text = "단어를 누르면 발음과 뜻을 볼 수 있어요. 줄 끝의 듣기 단추를 누르면 그 문장만 들려줘요.\n" +
-                            "글자가 틀렸으면 고치기, 필요 없는 문장은 빼기를 눌러요. 사진 ${scannedPhotos}장에서 읽은 문장이에요.",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
                 }
             }
         }

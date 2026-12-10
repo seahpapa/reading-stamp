@@ -24,10 +24,13 @@ import kotlin.coroutines.resumeWithException
 
 /**
  * 사진에서 뽑아낸 영어 본문.
- * [sentences]는 문장별 재청취용으로 나눈 목록이다(원어민 듣기에서 아이가 고치고 뺀 뒤의 목록이 기록에 남는다).
- * [skippedLines]는 본문이 아니라고 버린 OCR 줄 수다.
- * [titleCandidate]는 첫 사진의 줄로만 구한 제목 후보다([HeadlineFinder.titleOf]). 첫 사진에 큰 글씨 제목이 없거나 첫 사진을
- * 읽지 못했으면 null이다. 읽은 그때 제목 칸에 쓰고 따로 남기지 않는다.
+ * [sentences]는 문장별 재청취용으로 나눈 목록이다(원어민 듣기에서 아이가 고치고 뺀 뒤의 목록이 기록에 남는다). 첫 사진에서 기사 제목을
+ * 찾았고 본문 문장이 하나 이상 있으면(첫 본문 문장이 이미 같은 글이면 겹치지 않는다) 자르지 않은 제목 전체가 첫 문장으로 들어 있다
+ * ([withTitleSentence], [HeadlineFinder.fullTitleOf]). 제목도 목록의 한 문장일 뿐이라 따로 남기는 상태가 없다.
+ * [skippedLines]는 본문이 아니라고 버린 OCR 줄 수다(제목으로 읽는 줄은 세지 않는다).
+ * [titleCandidate]는 제목 칸에 넣을 후보다([HeadlineFinder.titleOf]): 첫 사진의 줄로만 구한 인쇄된 제목의 앞 60자(제목 칸의 한도)다.
+ * 읽어 주는 첫 문장과는 따로다. 첫 문장은 위 조건일 때만 있는 제목 전체이고, 후보는 첫 사진에서 제목을 찾으면 본문이 없어도 있다.
+ * 첫 사진에 큰 글씨 제목이 없거나 첫 사진을 읽지 못했으면 null이다. 읽은 그때 제목 칸에 쓰고 따로 남기지 않는다.
  */
 data class ExtractedText(
     val sentences: List<String>,
@@ -36,19 +39,80 @@ data class ExtractedText(
     val titleCandidate: String? = null
 ) {
     val isEmpty: Boolean get() = sentences.isEmpty()
+
+    companion object {
+        private val WHITESPACE = Regex("\\s+")
+
+        /**
+         * 본문 문장 [body] 앞에 기사 제목 [title]을 첫 문장으로 붙인다(원어민 먼저 듣기가 제목도 읽어 준다, 설계 6.3).
+         * 제목은 목록의 한 문장일 뿐이라 따로 남기는 상태가 없고, 아이가 다른 문장처럼 고치고 뺄 수 있다.
+         * - 제목은 앞뒤 빈칸을 떼고 줄바꿈과 겹친 빈칸을 빈칸 하나로 줄인 한 줄이다. 기록에는 한 줄에 한 문장이 남기 때문이다.
+         *   자르지는 않는다. 60자는 제목 칸의 한도라 제목 후보([ExtractedText.titleCandidate])에만 있다.
+         * - 제목이 없거나(null) 빈 글이면 [body] 그대로다.
+         * - 본문 첫 문장이 이미 그 제목이면(대문자·소문자는 가리지 않는다) 겹쳐 붙이지 않는다. 글씨 크기로 줄을 빼지 않는 쪽
+         *   (그림책)에서는 큰 제목 줄이 본문 첫 문장으로 남기도 한다([OcrPostProcessor.process]).
+         * - 본문 문장이 하나도 없으면 [body] 그대로(빈 목록)다. 제목 하나만 든 목록은 본문을 찾은 것처럼 보이고, 듣기 시트의
+         *   '영어 본문을 찾지 못했어요' 안내가 사라진다.
+         */
+        fun withTitleSentence(title: String?, body: List<String>): List<String> {
+            val line = oneLine(title.orEmpty())
+            if (line.isEmpty() || body.isEmpty()) return body
+            if (oneLine(body.first()).equals(line, ignoreCase = true)) return body
+            return listOf(line) + body
+        }
+
+        /**
+         * 사진을 차례로 읽은 줄들로 결과를 만든다. [pages]는 사진 순서대로의 줄이고, 파일이 없거나 읽지 못한 사진은 null이다.
+         * [scanned]는 읽어 본 사진 수다. 사진마다 좌표계가 다르므로 한 장씩 따로 처리한다.
+         *
+         * 제목은 첫 사진에서만 구한다. 제목 칸에 넣는 후보([ExtractedText.titleCandidate], [HeadlineFinder.titleOf])는 60자에서 자른 글이고, 본문
+         * 문장 앞에 첫 문장으로 붙이는 것은 자르지 않은 제목 전체다([HeadlineFinder.fullTitleOf], [withTitleSentence]). 첫 사진을
+         * 읽지 못했으면 다른 사진의 제목도 붙이지 않는다. 다른 사진의 큰 글씨는 읽지 않는다.
+         *
+         * 제목으로 읽는 줄은 건너뛴 줄로 세지 않는다. 제목 줄은 큰 글씨라 본문에서 빠지므로 그대로 두면 읽는 줄을 건너뛴 줄로
+         * 세게 된다. 본문 후보로 남아 건너뛰지 않은 제목 줄(그림책)은 빼지 않고, 제목을 붙이지 않은 쪽(본문이 없다)도 뺄 것이 없다.
+         */
+        internal fun fromPages(pages: List<List<OcrLine>?>, scanned: Int, profile: OcrProfile): ExtractedText {
+            val body = mutableListOf<String>()
+            var skipped = 0
+            var titleCandidate: String? = null
+            var fullTitle: String? = null
+            var droppedTitleLines = 0
+            for ((index, lines) in pages.withIndex()) {
+                if (lines == null) continue
+                val page = OcrPostProcessor.process(lines, profile)
+                body += page.sentences
+                skipped += page.droppedLines
+                if (index == 0) {
+                    titleCandidate = HeadlineFinder.titleOf(lines, profile)
+                    fullTitle = HeadlineFinder.fullTitleOf(lines, profile)
+                    val candidates = OcrPostProcessor.bodyCandidates(lines, profile)
+                    droppedTitleLines = HeadlineFinder.headline(lines, profile).count { it !in candidates }
+                }
+            }
+            val sentences = withTitleSentence(fullTitle, body)
+            if (sentences.isNotEmpty()) skipped -= droppedTitleLines
+            return ExtractedText(sentences, scanned, skipped, titleCandidate)
+        }
+
+        private fun oneLine(text: String): String = text.replace(WHITESPACE, " ").trim()
+    }
 }
 
 /**
  * ML Kit Text Recognition(한국어 모델: 한글+라틴 문자)으로 사진에서 영어 본문을 자동 추출한다.
  *
  * ML Kit 호출(번들 모델)만 이 클래스가 맡고, 실제 판별은 [OcrPostProcessor]가 한다.
- * 줄(Line) 단위로 위치와 블록 번호까지 받아 다음 순서로 본문만 남긴다.
+ * 줄(Line) 단위로 위치와 블록 번호까지 받아 다음 순서로 본문 문장을 남긴다. 제목을 찾았고 본문 문장이 하나 이상 있으면(첫 본문 문장이
+ * 이미 같은 글이면 겹치지 않는다) 인쇄된 제목을 1번 문장으로 앞에 붙인다.
  *  1. 쓰레기 줄 제거 — 깨진 문자·한글·세로 캡션·너무 짧은 줄(문단 끝의 짧은 줄은 살린다),
  *     그리고 글씨 크기가 본문과 다른 줄(제목 같은 큰 글씨, 사진 설명·출처 같은 작은 글씨) 빼기
  *  2. 넓은 띠·구역(위부터)·단(왼쪽부터)·블록(위부터) 순서로 놓고 문단 묶기(문장이 이어지면 블록을 넘어 잇는다)
  *  3. 문장으로 나눠 실제 영어 산문인지 점수로 확인
- * 줄·문장 길이 기준은 [OcrProfile](신문/책)을 따른다. 첫 사진에서는 큰 글씨 제목을 찾아 제목 후보로 돌려준다([HeadlineFinder]).
- * 통과한 문단이 없으면 빈 결과를 돌려준다(깨진 문장을 억지로 보여주지 않는다).
+ * 줄·문장 길이 기준은 [OcrProfile](신문/책)을 따른다. 제목은 첫 사진에서만 큰 글씨 줄로 찾는다. 제목 칸에 넣을 후보(앞 60자,
+ * [HeadlineFinder.titleOf])는 따로 돌려주고, 1번 문장에는 자르지 않은 제목 전체([HeadlineFinder.fullTitleOf])를 붙인다
+ * ([ExtractedText.withTitleSentence]).
+ * 통과한 문단이 없으면 빈 결과를 돌려준다(깨진 문장을 억지로 보여주지 않는다. 제목만 든 목록도 만들지 않는다).
  */
 class OcrTextExtractor(private val context: Context) {
 
@@ -76,28 +140,19 @@ class OcrTextExtractor(private val context: Context) {
         if (files.isEmpty()) {
             return@withContext ExtractedText(emptyList(), 0, 0)
         }
-        val sentences = mutableListOf<String>()
-        var skipped = 0
+        // 사진 순서대로 읽은 줄. 파일이 없거나 읽지 못한 사진은 null이다(첫 사진 자리도 그대로 남는다).
+        val pages = mutableListOf<List<OcrLine>?>()
         var scanned = 0
-        var titleCandidate: String? = null
-        for ((index, file) in files.withIndex()) {
+        for (file in files) {
             ensureActive()
-            if (!file.exists()) continue
+            if (!file.exists()) {
+                pages += null
+                continue
+            }
             scanned++
-            val result = recognizeOrNull(file) ?: continue
-            // 사진마다 좌표계가 다르므로 한 장씩 따로 처리한다.
-            val lines = collectLines(result)
-            if (index == 0) titleCandidate = HeadlineFinder.titleOf(lines, profile)
-            val body = OcrPostProcessor.process(lines, profile)
-            sentences += body.sentences
-            skipped += body.droppedLines
+            pages += recognizeOrNull(file)?.let(::collectLines)
         }
-        ExtractedText(
-            sentences = sentences,
-            scannedPhotos = scanned,
-            skippedLines = skipped,
-            titleCandidate = titleCandidate
-        )
+        ExtractedText.fromPages(pages, scanned, profile)
     }
 
     /** ML Kit 결과를 블록 → 줄로 내려가 위치·블록 번호와 함께 [OcrLine]으로 옮긴다. */

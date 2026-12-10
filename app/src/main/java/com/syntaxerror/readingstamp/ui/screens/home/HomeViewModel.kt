@@ -55,6 +55,9 @@ import java.time.LocalDate
  *
  * [title]은 제목 칸과 그것을 사진의 제목 후보로 자동으로 넣었는지([TitleAutofill])다. 세 곳 모두 둘을 함께 남긴다.
  * [extracted]는 지금 사진을 지금 종류의 읽기 모드로 읽은 결과다. 사진이나 읽기 모드가 바뀌면 비우고 다시 읽는다.
+ * 첫 문장은 사진에서 읽은 기사 제목일 수 있다([ExtractedText.withTitleSentence]). 제목 문장은 다른 문장처럼 고치고 뺄 수 있고,
+ * 제목 칸과는 이어져 있지 않아 고치거나 빼도 칸을 바꾸지 않는다. 제목 칸을 사진에서 자동으로 맞추는 때는 읽은 결과가 들어올 때
+ * ([withReading])와 사진이 하나도 남지 않아 자동으로 넣은 제목을 비울 때([withPhotos])뿐이다.
  */
 data class HomeDraft(
     val category: ReadingCategory = ReadingCategory.BOOK,
@@ -430,7 +433,7 @@ class HomeViewModel(
             }
             if (_uiState.value.photoNames.size >= MAX_PHOTOS) {
                 withContext(Dispatchers.IO) { repository.deleteDraftPhoto(name) }
-                _uiState.update { it.copy(message = "사진은 최대 ${MAX_PHOTOS}장까지 붙일 수 있어요.") }
+                _uiState.update { it.copy(message = "사진은 최대 ${MAX_PHOTOS}장까지 등록할 수 있어요.") }
             } else {
                 updateDraft { state -> state.copy(message = null).withDraft { it.withPhotos(it.photoNames + name) } }
             }

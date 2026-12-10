@@ -2,14 +2,14 @@ package com.syntaxerror.readingstamp.ui.components
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -30,6 +30,7 @@ import com.syntaxerror.readingstamp.ui.theme.TextSub
  * [이어서 하기]는 새 조각을 열어 이어 녹음하고, [저장하기]는 지금까지 녹음한 것을 미리 듣기로 열고, [버리기]는 한 번 더 물은 뒤
  * 지운다. 아이가 녹음을 잃지 않게 바깥을 눌러도 닫히지 않는다.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun RecordingRecoveryDialog(
     take: Take,
@@ -71,7 +72,8 @@ fun RecordingRecoveryDialog(
             }
         },
         confirmButton = {
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+            // 글자 1.3 × 폭 360dp에서는 세 단추가 한 줄에 안 들어가 "이어서 하기"가 두 줄로 꺾였다: 모자라면 다음 줄로 내린다.
+            FlowRow(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                 TextButton(onClick = { confirmDiscard = true }) { Text("버리기", color = TextSub) }
                 TextButton(onClick = onOpen) { Text("저장하기") }
                 Button(onClick = onResume) { Text("이어서 하기") }

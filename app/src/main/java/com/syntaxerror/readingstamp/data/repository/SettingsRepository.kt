@@ -19,7 +19,13 @@ data class AppSettings(
     val reminderHour: Int = 19,
     val reminderMinute: Int = 30,
     /** 부모 문을 끈 판(1.3.1)에서 처음 시작의 아이 등록을 끝냈는지. 한 번 true가 되면 다시 묻지 않는다. */
-    val familySetupDone: Boolean = false
+    val familySetupDone: Boolean = false,
+    /**
+     * 첫 녹음 때 알림 허락을 이미 물었는지(1.3.4). 안드로이드 13 이상에서 녹음을 시작할 때 마이크 허락 다음에 알림 허락을 한 번만
+     * 묻기 위한 표시다. 허락 창을 띄우기 전에 적어서, 창이 떠 있는 동안 화면이 돌아가도 두 번 묻지 않는다. 한 번 true가 되면
+     * 되돌리지 않는다. 설정의 매일 리딩 알림 스위치가 알림 허락을 묻는 것과는 따로다.
+     */
+    val notificationPermissionAsked: Boolean = false
 ) {
     val speechLocale: Locale
         get() = voiceLocale.toLocale()
@@ -66,7 +72,8 @@ class SettingsRepository(context: Context) {
         reminderEnabled = prefs.getBoolean(KEY_REMINDER_ENABLED, false),
         reminderHour = prefs.getInt(KEY_REMINDER_HOUR, 19),
         reminderMinute = prefs.getInt(KEY_REMINDER_MINUTE, 30),
-        familySetupDone = prefs.getBoolean(KEY_FAMILY_SETUP_DONE, false)
+        familySetupDone = prefs.getBoolean(KEY_FAMILY_SETUP_DONE, false),
+        notificationPermissionAsked = prefs.getBoolean(KEY_NOTIFICATION_PERMISSION_ASKED, false)
     )
 
     private fun update(block: (AppSettings) -> AppSettings) {
@@ -83,6 +90,7 @@ class SettingsRepository(context: Context) {
             putInt(KEY_REMINDER_HOUR, next.reminderHour)
             putInt(KEY_REMINDER_MINUTE, next.reminderMinute)
             putBoolean(KEY_FAMILY_SETUP_DONE, next.familySetupDone)
+            putBoolean(KEY_NOTIFICATION_PERMISSION_ASKED, next.notificationPermissionAsked)
             apply()
         }
         _settings.value = next
@@ -108,6 +116,9 @@ class SettingsRepository(context: Context) {
     /** 부모 문을 끈 판에서 처음 시작의 아이 등록을 마쳤다고 적는다. 되돌리는 길은 없다. */
     fun markFamilySetupDone() = update { it.copy(familySetupDone = true) }
 
+    /** 첫 녹음 때 알림 허락을 물었다고 적는다. 허락 창을 띄우기 전에 부른다. 되돌리는 길은 없다. */
+    fun markNotificationPermissionAsked() = update { it.copy(notificationPermissionAsked = true) }
+
     private companion object {
         const val PREFS_NAME = "readingstamp_settings"
         /** 지금 아이의 id(UUID 문자열). 아직 정하지 않았으면 키가 없다. */
@@ -121,6 +132,8 @@ class SettingsRepository(context: Context) {
         const val KEY_REMINDER_MINUTE = "reminder_minute"
         /** 부모 문을 끈 판(1.3.1)에서 처음 시작의 아이 등록을 끝냈는지. */
         const val KEY_FAMILY_SETUP_DONE = "family_setup_done"
+        /** 첫 녹음 때 알림 허락을 이미 물었는지(1.3.4). */
+        const val KEY_NOTIFICATION_PERMISSION_ASKED = "notification_permission_asked"
         /** 1.2까지 고른 역할(부모·아이)을 담던 옛 키. 시작할 때 지운다. */
         const val KEY_LEGACY_ROLE = "user_role"
         /**

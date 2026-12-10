@@ -63,4 +63,40 @@ class SettingsRepositoryTest {
         assertTrue(repository.current().familySetupDone)
         assertTrue(SettingsRepository(context).current().familySetupDone)
     }
+
+    @Test
+    fun `알림 허락을 물었다는 표시는 처음 false이고 표시하면 같은 파일로 새로 만든 저장소에서도 true다`() {
+        val repository = SettingsRepository(context)
+        assertFalse(repository.current().notificationPermissionAsked)
+
+        repository.markNotificationPermissionAsked()
+
+        assertTrue(repository.current().notificationPermissionAsked)
+        assertTrue(SettingsRepository(context).current().notificationPermissionAsked)
+    }
+
+    @Test
+    fun `다른 설정을 바꿔 써도 알림 허락을 물었다는 표시가 남는다`() {
+        val repository = SettingsRepository(context)
+        repository.markNotificationPermissionAsked()
+
+        repository.setSpeechRate(1.0f)
+        repository.setReminder(enabled = true)
+
+        assertTrue(repository.current().notificationPermissionAsked)
+        assertTrue(SettingsRepository(context).current().notificationPermissionAsked)
+    }
+
+    @Test
+    fun `알림 허락을 물었다는 표시를 하면 다른 설정 값은 그대로다`() {
+        val repository = SettingsRepository(context)
+        repository.setVoiceLocale(AppSettings.VOICE_UK)
+        repository.setReminder(enabled = true, hour = 8, minute = 15)
+        val before = repository.current()
+
+        repository.markNotificationPermissionAsked()
+
+        assertEquals(before.copy(notificationPermissionAsked = true), repository.current())
+        assertEquals(before.copy(notificationPermissionAsked = true), SettingsRepository(context).current())
+    }
 }

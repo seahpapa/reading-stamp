@@ -20,6 +20,7 @@ import com.syntaxerror.readingstamp.data.model.ReadingSession
 import com.syntaxerror.readingstamp.data.model.StickerType
 import com.syntaxerror.readingstamp.data.model.formatDuration
 import com.syntaxerror.readingstamp.data.model.formatFriendlyDate
+import com.syntaxerror.readingstamp.ui.components.KoreanWords
 import com.syntaxerror.readingstamp.ui.theme.Amber
 import com.syntaxerror.readingstamp.ui.theme.Blue
 import com.syntaxerror.readingstamp.ui.theme.BlueDeep
@@ -55,6 +56,8 @@ data class SummaryCardContent(
  * 종류와 날짜·녹음 길이·별점을 위에서부터 쌓는다. 부모가 확인한 기록은 맨 아래에 초록 알약으로 확인 줄을 쓴다.
  * 줄이 모자라거나 많아도 칸이 서로 겹치거나 그림 밖으로 나가지 않는다: 위에서부터 쌓고, 자리가 모자라면 간격을 줄이고, 그래도
  * 모자라면 제목을 한 줄씩 줄인다. 확인 줄의 이모지는 시스템 글꼴로 그린다.
+ * 제목은 한글 낱말 안에서 줄이 바뀌지 않는다("정보/를"처럼 갈라지지 않는다. [KoreanWords]). 낱말이 통째로 다음 줄로 넘어가므로
+ * 같은 제목이 한 줄 더 쓸 수 있고, 그래도 세 줄까지다.
  *
  * 그리는 일은 파일을 쓰므로 화면 스레드에서 부르지 않는다([render]).
  */
@@ -195,8 +198,11 @@ object SummaryCard {
             ?.let { textLayout(ratingText(it), paint(BODY_SIZE, BODY_INK), TEXT_WIDTH) }
         val check = content.checkedLine
             ?.let { textLayout(it, paint(BODY_SIZE, PILL_INK, bold = true), TEXT_WIDTH - 2 * PILL_PAD_X) }
+        // 제목만 줄이 여러 개가 된다. 안드로이드는 한글 글자 사이에서도 줄을 바꾸므로, 화면 글과 같은 규칙(KoreanWords)으로 한글 낱말
+        // 안쪽에 눈에 보이지 않는 접착 문자를 끼운 글을 그린다. 이 글은 그리는 데만 쓰고 content.title은 그대로 둔다.
+        val drawnTitle = KoreanWords.keepTogether(content.title)
         for (titleLines in TITLE_MAX_LINES downTo 1) {
-            val title = textLayout(content.title, paint(TITLE_SIZE, TITLE_INK, bold = true), TEXT_WIDTH, titleLines)
+            val title = textLayout(drawnTitle, paint(TITLE_SIZE, TITLE_INK, bold = true), TEXT_WIDTH, titleLines)
             stack(header, title, meta, duration, stars, check)?.let { return it }
         }
         error("카드의 칸이 그림에 들어가지 않는다")

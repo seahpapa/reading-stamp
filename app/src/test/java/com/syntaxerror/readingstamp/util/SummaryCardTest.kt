@@ -5,12 +5,14 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Color
 import android.graphics.Rect
+import android.text.StaticLayout
 import androidx.test.core.app.ApplicationProvider
 import com.syntaxerror.readingstamp.data.model.ReadingCategory
 import com.syntaxerror.readingstamp.data.model.ReadingSession
 import com.syntaxerror.readingstamp.data.model.StickerType
 import com.syntaxerror.readingstamp.data.model.formatDuration
 import com.syntaxerror.readingstamp.data.model.formatFriendlyDate
+import com.syntaxerror.readingstamp.ui.components.KoreanWords
 import com.syntaxerror.readingstamp.util.SummaryCard.Part
 import java.io.File
 import org.junit.After
@@ -193,7 +195,9 @@ class SummaryCardTest {
 
     @Test
     fun `제목이 200자이거나 이모지뿐이어도 예외 없이 그려진다`() {
-        listOf("A".repeat(200), "가나다라마".repeat(40), "🦖".repeat(60), "😀🙂😉".repeat(30)).forEachIndexed { index, title ->
+        val longKorean = "$LONG_TITLE $LONG_TITLE $LONG_TITLE"
+        val titles = listOf("A".repeat(200), "가나다라마".repeat(40), "🦖".repeat(60), "😀🙂😉".repeat(30), longKorean)
+        titles.forEachIndexed { index, title ->
             assertTrue("제목 $index", SummaryCard.render(full(title = title), File(dir, "long-$index.png")))
         }
     }
@@ -204,6 +208,9 @@ class SummaryCardTest {
             "Bear",
             "The Spider That Lives Underwater",
             "Mr. Kim and the Big Red Ball Went to the Zoo Today and Saw Many Animals",
+            SHORT_TITLE,
+            SPLIT_TITLE,
+            LONG_TITLE,
             "A".repeat(200),
             "가".repeat(200),
             "🦖".repeat(60)
@@ -267,7 +274,104 @@ class SummaryCardTest {
         assertFalse(File(dir, "no").exists())
     }
 
+    // ---------------------------------------------------------------- 제목의 한글 낱말(1.3.4)
+
+    @Test
+    fun `한글 제목은 줄이 바뀌어도 낱말 중간에서 끊기지 않는다`() {
+        val layout = slot(full(title = SPLIT_TITLE), Part.TITLE).layout
+
+        assertTrue("줄이 바뀌는 제목이어야 이 시험이 뜻이 있다", layout.lineCount >= 2)
+        assertEquals("낱말 중간에서 줄이 바뀐 자리", emptyList<String>(), wordSplits(layout))
+    }
+
+    @Test
+    fun `세 줄을 넘는 긴 한글 제목도 낱말 중간에서 끊기지 않고 끝을 줄임표로 줄인다`() {
+        val layout = slot(full(title = LONG_TITLE), Part.TITLE).layout
+
+        assertEquals(3, layout.lineCount)
+        assertTrue("마지막 줄이 줄어들지 않았다", layout.getEllipsisCount(2) > 0)
+        assertEquals("낱말 중간에서 줄이 바뀐 자리", emptyList<String>(), wordSplits(layout))
+        // 줄임표 앞에 보이는 글은 접착 문자를 빼면 제목의 앞부분 그대로다(안드로이드는 줄인 글을 …와 U+FEFF로 채워 돌려준다).
+        val shown = layout.text.toString().substringBefore('…').replace(KoreanWords.JOINER.toString(), "")
+        assertTrue("줄임표 앞 글 '$shown'", shown.length > 30 && LONG_TITLE.startsWith(shown))
+    }
+
+    @Test
+    fun `그리는 제목에는 낱말 접착 문자만 더해지고 빼면 제목 그대로다`() {
+        val titles = listOf(
+            SPLIT_TITLE,
+            "주 5회 읽은 책 약 40쪽 이야기",
+            "Kids 영어신문 12월호 (mp3)",
+            "The Spider That Lives Underwater"
+        )
+        for (title in titles) {
+            val layout = slot(full(title = title), Part.TITLE).layout
+            // 줄임표로 줄지 않은 제목이라 카드에 제목 전체가 든다.
+            assertEquals("줄어든 제목 '$title'", 0, layout.getEllipsisCount(layout.lineCount - 1))
+            val drawn = layout.text.toString()
+            // 접착 문자(U+2060)와 줄이 바뀌지 않는 빈칸(U+00A0)은 화면 글과 같은 규칙(keepTogether)대로만 든다.
+            assertEquals("그리는 제목 '$title'", KoreanWords.keepTogether(title), drawn)
+            // 둘을 걷어내면(U+00A0는 보통 빈칸으로) 카드에 같은 낱말이 같은 차례로 든 제목 그대로다.
+            val restored = drawn.replace(KoreanWords.JOINER.toString(), "").replace(KoreanWords.NO_BREAK_SPACE, ' ')
+            assertEquals("접착 문자를 걷어낸 제목 '$title'", title, restored)
+        }
+        // 한글 낱말에는 정말 끼워졌고(시험이 헛돌지 않는다), 한글이 없는 제목은 한 글자도 바뀌지 않는다.
+        assertTrue(slot(full(title = SPLIT_TITLE), Part.TITLE).layout.text.contains(KoreanWords.JOINER))
+        assertFalse(slot(full(), Part.TITLE).layout.text.contains(KoreanWords.JOINER))
+    }
+
+    @Test
+    fun `카드 내용의 제목에는 접착 문자가 없다`() {
+        val content = SummaryCard.content(session(title = "  $SPLIT_TITLE  "), withRecording = true)
+
+        assertEquals(SPLIT_TITLE, content.title)
+        assertFalse(content.title.contains(KoreanWords.JOINER))
+    }
+
+    @Test
+    fun `접착 문자는 폭이 없어서 한 줄 제목은 낱말 접착 문자 없이 잰 폭 그대로 그려진다`() {
+        val layout = slot(full(title = SHORT_TITLE), Part.TITLE).layout
+
+        assertTrue("접착 문자가 들지 않았다", layout.text.contains(KoreanWords.JOINER))
+        assertEquals(1, layout.lineCount)
+        assertEquals(layout.paint.measureText(SHORT_TITLE), layout.getLineWidth(0), 0.5f)
+    }
+
     // ---------------------------------------------------------------- 도우미
+
+    private companion object {
+        /** 고치기 전에는 첫 줄이 "…읽은 우주"에서 끝나 "우주탐험대"가 갈라지던 제목(72px 굵게, 폭 960px). 고친 뒤에는 세 줄이 된다. */
+        const val SPLIT_TITLE = "이번주 영어신문에서 읽은 우주탐험대 이야기와 새로운 낱말들"
+
+        /** 고치기 전에는 둘째 줄이 "…아주 천천"에서 끝나 "천천히"가 갈라지던 긴 제목(셋째 줄 끝은 줄임표). 1.3.1 기기 확인(O3)의 제목이다. */
+        const val LONG_TITLE = "나는 오늘 동네 도서관에서 빌린 커다란 공룡 그림책을 아주 천천히 또박또박 끝까지 소리 내어 읽었어요"
+
+        /** 한 줄에 들어가서 줄이 바뀌지 않는 한글 제목. */
+        const val SHORT_TITLE = "나의 첫 영어책 읽기"
+    }
+
+    /**
+     * 제목 글([layout])에서 줄이 바뀐 자리 가운데 한 낱말의 한글 글자와 글자 사이인 곳을 "앞|뒤"로 적어 돌려준다(없으면 빈 목록).
+     * 빈칸이나 문장부호에서 바뀐 자리는 괜찮다. 글자 사이에 낀 접착 문자(U+2060)는 건너뛰고 본다.
+     */
+    private fun wordSplits(layout: StaticLayout): List<String> {
+        val text = layout.text
+        fun isSyllable(c: Char) = c in '가'..'힣'
+        return (0 until layout.lineCount - 1).mapNotNull { line ->
+            val boundary = layout.getLineEnd(line)
+            var before = boundary - 1
+            while (before >= 0 && text[before] == KoreanWords.JOINER) before--
+            var after = boundary
+            while (after < text.length && text[after] == KoreanWords.JOINER) after++
+            if (before >= 0 && after < text.length && isSyllable(text[before]) && isSyllable(text[after])) {
+                val head = text.subSequence(maxOf(0, before - 5), before + 1)
+                val tail = text.subSequence(after, minOf(text.length, after + 6))
+                "$head|$tail".replace(KoreanWords.JOINER.toString(), "")
+            } else {
+                null
+            }
+        }
+    }
 
     private fun full(title: String = "The Spider That Lives Underwater") = SummaryCardContent(
         title = title,
